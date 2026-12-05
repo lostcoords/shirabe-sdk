@@ -532,10 +532,20 @@ export type ParseToken = {
      */
     lemma?: string;
     /**
-     * The entry this token opens: the word handle `GET /api/v1/words/{id}` takes, and the same value as `id` on a `POST /api/v1/words/identify` candidate (`今日-きょう`, `架ける-2208960`). It is the entry the website opens for a click on this word. It is not what a save links by: `POST /api/v1/srs/saves` takes `dictionarySlug` and `sourceId`, which identify returns as each candidate's `dictionary` and `sourceId`. Absent on punctuation and on a word no enabled dictionary lists.
+     * The entry this token opens: the word handle `GET /api/v1/words/{id}` takes, and the same value as `id` on a `POST /api/v1/words/identify` candidate (`今日-きょう`, `架ける-2208960`). It is the entry the website opens for a click on this word. A handle can change on re-import; `dictionary` and `sourceId` name the same entry stably, and are what `POST /api/v1/srs/saves` links by. Absent on punctuation and on a word no enabled dictionary lists.
      *
      */
     wordId?: string;
+    /**
+     * Slug of the dictionary that lists the entry `wordId` names; send it as `dictionarySlug` to save this word. Present exactly when `wordId` is.
+     *
+     */
+    dictionary?: string;
+    /**
+     * The dictionary's own id for the entry `wordId` names, stable across re-imports. Present exactly when `wordId` is.
+     *
+     */
+    sourceId?: string;
     /**
      * Katakana reading of this occurrence when available.
      */

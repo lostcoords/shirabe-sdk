@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Shirabe API
-  version: 0.12.1
+  version: 0.13.0
   x-logo:
     url: '%LOGO_URL%'
     altText: Shirabe
@@ -5008,8 +5008,18 @@ components:
         wordId:
           type: string
           description: |
-            The entry this token opens: the word handle `GET /api/v1/words/{id}` takes, and the same value as `id` on a `POST /api/v1/words/identify` candidate (`今日-きょう`, `架ける-2208960`). It is the entry the website opens for a click on this word. It is not what a save links by: `POST /api/v1/srs/saves` takes `dictionarySlug` and `sourceId`, which identify returns as each candidate's `dictionary` and `sourceId`. Absent on punctuation and on a word no enabled dictionary lists.
+            The entry this token opens: the word handle `GET /api/v1/words/{id}` takes, and the same value as `id` on a `POST /api/v1/words/identify` candidate (`今日-きょう`, `架ける-2208960`). It is the entry the website opens for a click on this word. A handle can change on re-import; `dictionary` and `sourceId` name the same entry stably, and are what `POST /api/v1/srs/saves` links by. Absent on punctuation and on a word no enabled dictionary lists.
           example: 今日-きょう
+        dictionary:
+          type: string
+          description: |
+            Slug of the dictionary that lists the entry `wordId` names; send it as `dictionarySlug` to save this word. Present exactly when `wordId` is.
+          example: jmdict
+        sourceId:
+          type: string
+          description: |
+            The dictionary's own id for the entry `wordId` names, stable across re-imports. Present exactly when `wordId` is.
+          example: '1579110'
         reading:
           type: string
           description: Katakana reading of this occurrence when available.

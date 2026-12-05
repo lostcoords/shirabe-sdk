@@ -1,5 +1,15 @@
 # Changelog
 
+## API 0.13.0
+
+Generated from Shirabe contract 0.13.0. Additive.
+
+- `ParseToken` gains `dictionary` and `sourceId`, present exactly when `wordId` is. They name the token's entry stably across re-imports, and are what `saveCard` links by (`dictionarySlug` and `sourceId`), so a parsed word can be saved without a lookup first.
+
+## Card 0.4.3
+
+Depends on exactly `@shirabe-org/api` 0.13.0. No change to the card itself.
+
 ## API 0.12.1
 
 Generated from Shirabe contract 0.12.1. Documentation only: the SRS operations' descriptions no longer cite Shirabe's internal docs, which are gone. No type or operation changed.
