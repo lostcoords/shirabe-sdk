@@ -195,7 +195,7 @@ export const search = <ThrowOnError extends boolean = false>(options: Options<Se
  * `target.endOffset` is an optional boundary hint from the caller. A matching span is
  * ranked first, but Shirabe still returns other dictionary-bearing spans that
  * begin at `target.startOffset`. No caller tokenization or dictionary override is
- * accepted. This operation does not apply contextual JEV sense ranking.
+ * accepted.
  *
  */
 export const identifyWord = <ThrowOnError extends boolean = false>(options: Options<IdentifyWordData, ThrowOnError>): RequestResult<IdentifyWordResponses, IdentifyWordErrors, ThrowOnError> => (options.client ?? client).post<IdentifyWordResponses, IdentifyWordErrors, ThrowOnError>({
@@ -971,7 +971,7 @@ export const bulkAddSearch = <ThrowOnError extends boolean = false>(options: Opt
  *
  * | Rows | Rule | Why a repeat is harmless |
  * |---|---|---|
- * | Reviews | Union by revlog `id`. | A known id is ignored (`INSERT OR IGNORE`). |
+ * | Reviews and Resets | Union by revlog `id`; a Reset is a Manual row both apps replay a card's history after. | A known id is ignored (`INSERT OR IGNORE`). |
  * | Card, reviewed on one side since the last sync | That side's state, verbatim. | The same state again is no change. |
  * | Card, reviewed on both sides | Replay the merged log as Anki recomputes it (only the last run of learning rows counts; days are 86,400-second steps back from the next rollover), keeping the step of the side that reviewed last; the result goes to both. | The replay is a pure function of the log, which the union keeps fixed. |
  * | Card, no review (suspend, forget, set due, deck move) | Newest `modifiedAt` wins; a tie keeps Shirabe's. | An older or equal stamp loses. |
@@ -980,7 +980,7 @@ export const bulkAddSearch = <ThrowOnError extends boolean = false>(options: Opt
  * | Derived fields (pitch, audio, sentences, furigana) | Shirabe's, overwritten in Anki. | Same values again. |
  * | Note type and templates | Shirabe's, restored on every sync; fields that differ by name or order refuse the page (`ANKI_NOTE_TYPE_CHANGED`). | Read-only check. |
  * | Decks | Created, renamed and deleted in Shirabe only. Membership within the tree: newest wins. | Read-only on the Shirabe side. |
- * | Deletions | A grave wins over any edit. A note deleted in Anki is trashed in Shirabe; a note or deck deleted in Shirabe is removed in Anki. | Trashing a trashed note, or an unknown guid, is no change. |
+ * | Deletions | A grave wins over any edit. A note deleted in Anki is trashed in Shirabe; a note or deck deleted in Shirabe is removed in Anki; a review undone in Shirabe has its revlog row deleted in Anki, and is refused if Anki sends it again (`REVIEW_DELETED`). | Trashing a trashed note, or an unknown guid, deck or revlog id, is no change. |
  *
  * **Cursor.** Opaque to the add-on. Shirabe pages its pull by `updated_at` and id
  * across notes, cards, reviews, decks and graves, and starts each read 10 seconds

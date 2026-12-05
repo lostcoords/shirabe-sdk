@@ -471,11 +471,9 @@ export type ParseRequest = {
     /**
      * Optional token details. `study` contains private card state and requires
      * `user:study:read`; the other values require only `user:dictionary:read`.
-     * `posFull` and `posLabel` are deprecated legacy Nadeshiko compatibility.
-     * Remove them when Nadeshiko deploys its new card/API SDK client to production.
      *
      */
-    include?: Array<'furigana' | 'morphology' | 'study' | 'posFull' | 'posLabel'>;
+    include?: Array<'furigana' | 'morphology' | 'study'>;
     /**
      * Ordered dictionary sources to use for this parse, such as `jmdict:en`.
      */
@@ -486,12 +484,6 @@ export type ParseRequest = {
  * One preferred, dictionary-aware tokenization for every submitted text.
  */
 export type Parse = {
-    /**
-     * Legacy Nadeshiko batch token projection, present only when requesting posFull or posLabel. Remove when its new card/API SDK client reaches production.
-     *
-     * @deprecated
-     */
-    tokens?: Array<Array<LegacyParseToken>>;
     /**
      * Fingerprint of the active dictionary stack used to choose token boundaries.
      */
@@ -540,7 +532,7 @@ export type ParseToken = {
      */
     lemma?: string;
     /**
-     * The entry this token opens, as a word handle `GET /api/v1/words/{id}` accepts: the same entry the website opens for a click on this word. Absent on punctuation and on a word no enabled dictionary lists.
+     * The entry this token opens: the word handle `GET /api/v1/words/{id}` takes, and the same value as `id` on a `POST /api/v1/words/identify` candidate (`今日-きょう`, `架ける-2208960`). It is the entry the website opens for a click on this word. It is not what a save links by: `POST /api/v1/srs/saves` takes `dictionarySlug` and `sourceId`, which identify returns as each candidate's `dictionary` and `sourceId`. Absent on punctuation and on a word no enabled dictionary lists.
      *
      */
     wordId?: string;
@@ -929,7 +921,7 @@ export type StateList = {
 export type Deck = {
     id: number;
     name: string;
-    visibility: 'personal' | 'school';
+    visibility: 'personal';
     /**
      * Card counts; `new` is capped by the deck's new-per-day, like the study UI.
      */
@@ -1406,7 +1398,7 @@ export type Me = {
          */
         kind: 'api_key' | 'oauth';
         /**
-         * The scopes this credential carries. Legacy Nadeshiko grants return READ_DICTIONARY and READ_ACCOUNT until its new SDK reaches production.
+         * The scopes this credential carries. A subset of what the owner could grant.
          */
         scopes: Array<string>;
         /**
@@ -1415,28 +1407,15 @@ export type Me = {
         client?: string;
     };
     /**
-     * Legacy Nadeshiko account-stack snapshot, only for legacy Nadeshiko OAuth grants. Remove when its new card/API SDK client reaches production.
-     *
-     * @deprecated
-     */
-    preferences?: {
-        dictionaries: Array<string>;
-        dictionaryNames: {
-            [key: string]: string;
-        };
-        stackFingerprint: string;
-        stackIsPrivate: boolean;
-    };
-    /**
-     * SRS entitlement, the same predicate the write endpoints gate on: a Pro subscription or a school membership. Clients (e.g. the browser extension) gate their write features on `srs`.
+     * SRS entitlement, the same predicate the write endpoints gate on: a Pro subscription. Clients (e.g. the browser extension) gate their write features on `srs`.
      */
     entitlement: {
         /**
-         * True when the owner may write to the SRS (Pro or a school member, on an account Study is open to).
+         * True when the owner may write to the SRS (Pro, on an account Study is open to).
          */
         srs: boolean;
         /**
-         * True when the owner holds a Pro subscription (excludes school-only entitlement).
+         * True when the owner holds a Pro subscription.
          */
         subscribed: boolean;
         plan: string;
@@ -1476,7 +1455,7 @@ export type OauthTokenRequest = {
      */
     redirect_uri?: string;
     /**
-     * The protected resource requested. It must match the authorization grant, or is bound to a client-credentials token. Only identified legacy Nadeshiko authorization codes and grants may omit it; an explicit mismatch is always rejected. Remove this fallback when its new card/API SDK reaches production.
+     * The protected resource requested. It must match the authorization grant, or is bound to a client-credentials token.
      */
     resource?: string;
     /**
@@ -1507,7 +1486,7 @@ export type OauthTokenResponse = {
      */
     refresh_token?: string;
     /**
-     * The granted scopes, space-separated. Legacy Nadeshiko grants return READ_DICTIONARY and READ_ACCOUNT until its new card/API SDK reaches production.
+     * The granted scopes, space-separated.
      */
     scope: string;
 };
@@ -2205,39 +2184,12 @@ export type SearchSegment = {
 };
 
 /**
- * Legacy Nadeshiko production token projection. Remove when its new card/API SDK client reaches production.
- *
- * @deprecated
- */
-export type LegacyParseToken = {
-    position: number;
-    length: number;
-    surface: string;
-    lemma?: string;
-    reading?: string;
-    pos?: string;
-    kind?: string;
-    posFull?: Array<string | null>;
-    posLabel?: string;
-    furigana?: Array<{
-        text: string;
-        ruby?: string;
-    }>;
-    inflection?: {
-        base: string;
-        labels: Array<string>;
-    };
-    components?: Array<{
-        surface: string;
-        offset: number;
-        length: number;
-    }>;
-};
-
-/**
- * One example sentence for the card. Mining the same text twice reuses the
- * owner's sentence-bank record rather than storing it again, so a line mined for
- * two words is one row backing both cards.
+ * One example sentence for the card. Each capture is its own sentence, with its
+ * own clip, moment, translation and page: the same line mined from two episodes
+ * is two sentences. A capture is named by `segmentId` when the integration has
+ * one, else by `url` and `mediaTimestampMs`; a line with neither is one sentence
+ * per text. Mining the same capture again, for this word or another, reuses its
+ * sentence rather than storing it twice.
  *
  */
 export type SaveSentence = {
@@ -2266,6 +2218,12 @@ export type SaveSentence = {
      * Capture adapter, such as web_page, article_reader, pdf_reflow, or asbplayer.
      */
     integration?: string;
+    /**
+     * The integration's own id for this line, such as a subtitle cue. Unique
+     * within `origin`.
+     *
+     */
+    segmentId?: string;
     /**
      * User-visible media position at capture time, when a subtitle adapter provides one.
      */
@@ -2552,8 +2510,10 @@ export type AnkiSyncNoteType = {
 };
 
 /**
- * One graded review, as a row of Anki's `revlog`. Both apps keep the union of
- * both logs by `id`, so a row sent twice is stored once.
+ * One graded review or Reset (Forget), as a row of Anki's `revlog`. Both apps keep
+ * the union of both logs by `id`, so a row sent twice is stored once. A Reset is
+ * a Manual row (`type` 4) with `ease` 0, `ivl` 0 and `factor` 0; the card's
+ * scheduling history starts again after it, in both apps.
  *
  */
 export type AnkiSyncReview = {
@@ -2573,19 +2533,20 @@ export type AnkiSyncReview = {
      */
     ord: number;
     /**
-     * 1 Again, 2 Hard, 3 Good, 4 Easy.
+     * 1 Again, 2 Hard, 3 Good, 4 Easy; 0 for a Reset.
      */
     ease: number;
     /**
      * Anki's revlog type when the card was answered: 0 learning, 1 review,
-     * 2 relearning, 3 filtered deck that reschedules. Cram rows (filtered, no
-     * rescheduling), manual rows (Set Due Date, Forget) and rescheduled rows never
-     * reach the scheduler and are not sent.
+     * 2 relearning, 3 filtered deck that reschedules, 4 manual (a Reset only).
+     * Cram rows (filtered, no rescheduling), Set Due Date rows (manual with a
+     * `factor`) and rescheduled rows (5) never reach the scheduler and are not
+     * sent.
      *
      */
-    type: 0 | 1 | 2 | 3;
+    type: 0 | 1 | 2 | 3 | 4;
     /**
-     * The interval the answer set, in days when positive, in seconds when negative. A learning step that crossed the rollover is in days.
+     * The interval the answer set, in days when positive, in seconds when negative. A learning step that crossed the rollover is in days. 0 for a Reset.
      */
     ivl: number;
     /**
@@ -2593,7 +2554,7 @@ export type AnkiSyncReview = {
      */
     lastIvl: number;
     /**
-     * Anki's stored factor (FSRS difficulty scaled to 100 to 1000).
+     * Anki's stored factor (FSRS difficulty scaled to 100 to 1000); 0 for a Reset.
      */
     factor: number;
     /**
@@ -2664,23 +2625,26 @@ export type AnkiSyncNote = {
     modifiedAt: string;
 };
 
-/**
- * A deletion marker. A note deleted in Anki (or moved to a note type that is not
- * Shirabe's) is trashed in Shirabe; a note or deck deleted in Shirabe is removed
- * from Anki. A deletion wins over any edit; a restored note comes back with a new
- * guid. Only Shirabe sends deck graves.
- *
- */
-export type AnkiSyncGrave = {
-    kind: 'note' | 'deck';
+export type AnkiSyncGrave = ({
+    kind?: 'note';
+} | {
+    kind?: 'deck';
+} | {
+    kind?: 'review';
+}) & {
+    kind: 'note' | 'deck' | 'review';
     /**
      * The note's guid, for a note grave.
      */
     guid?: string;
     /**
-     * The Shirabe deck id, for a deck grave.
+     * The Shirabe deck id, as `AnkiSyncDeck.id` sent it, for a deck grave.
      */
     deckId?: number;
+    /**
+     * The revlog id, as `AnkiSyncReview.id` sent it, for a review grave.
+     */
+    id?: number;
 };
 
 /**
@@ -2714,7 +2678,12 @@ export type AnkiSyncRequest = {
     reviews: Array<AnkiSyncReview>;
     cards: Array<AnkiSyncCard>;
     notes: Array<AnkiSyncNote>;
-    graves: Array<AnkiSyncGrave>;
+    /**
+     * Notes deleted in Anki. Deck and review graves travel only from Shirabe.
+     */
+    graves: Array<AnkiSyncGrave & {
+        kind?: 'note';
+    }>;
 };
 
 /**
@@ -2749,10 +2718,12 @@ export type AnkiSyncRefusedRow = {
      * wins. `FIELD_NOT_EDITABLE`: a field Shirabe derives, which only travels
      * from Shirabe. `DECK_NOT_IN_TREE`: the card sits outside the Shirabe deck
      * tree; this response's `cards` carries it with its Shirabe deck.
-     * `NOT_A_GRADED_REVIEW`: a cram, manual or rescheduled row.
+     * `NOT_A_GRADED_REVIEW`: a cram, Set Due Date or rescheduled row; a Reset
+     * is stored. `REVIEW_DELETED`: the review was undone in Shirabe, and the
+     * grave wins; this response's `graves` carries it.
      *
      */
-    code: 'UNKNOWN_NOTE' | 'NOTE_DELETED' | 'FIELD_NOT_EDITABLE' | 'DECK_NOT_IN_TREE' | 'NOT_A_GRADED_REVIEW';
+    code: 'UNKNOWN_NOTE' | 'NOTE_DELETED' | 'FIELD_NOT_EDITABLE' | 'DECK_NOT_IN_TREE' | 'NOT_A_GRADED_REVIEW' | 'REVIEW_DELETED';
     detail: string;
 };
 
@@ -2868,10 +2839,6 @@ export type DictionarySelection = Array<string>;
  * Parsed tokens to identify.
  */
 export type WordIdentifyRequest = {
-    /**
-     * Required with `include=contextualRanking`; the sentence containing the requested token occurrences.
-     */
-    sentence?: string;
     dictionaries?: DictionarySelection;
     /**
      * Fold word-level data onto every candidate, so a client rendering the one
@@ -2910,7 +2877,7 @@ export type WordIdentifyRequest = {
      * and optional sentences, for a word somebody already picked.
      *
      */
-    include?: Array<'pitch' | 'frequency' | 'furigana' | 'jlpt' | 'forms' | 'notes' | 'relations' | 'parts' | 'contextualRanking'>;
+    include?: Array<'pitch' | 'frequency' | 'furigana' | 'jlpt' | 'forms' | 'notes' | 'relations' | 'parts'>;
     /**
      * The tokens to identify, in the order you want them answered. These are the
      * lookup fields derived from a parse token. Send its `lemma`, `surface`, and
@@ -2948,14 +2915,6 @@ export type WordIdentifyRequest = {
          *
          */
         pos?: string;
-        /**
-         * Start offset in `sentence`, in UTF-16 code units. Required for contextual ranking and must select `surface` with `length`.
-         */
-        position?: number;
-        /**
-         * Surface length in UTF-16 code units. Required for contextual ranking and must select `surface` from `sentence`.
-         */
-        length?: number;
     }>;
 };
 
@@ -3133,19 +3092,6 @@ export type WordIdentify = {
                  */
                 id?: string;
             }>;
-            /**
-             * Only with `include=contextualRanking`. Ordered sense refs for
-             * this occurrence. `contextual=false` means the refs retain
-             * canonical order because the provider was unavailable,
-             * uncertain, invalid, or failed.
-             *
-             */
-            contextualRanking?: {
-                refs: Array<string>;
-                confidence?: number;
-                contextual: boolean;
-                reason?: 'unavailable' | 'invalid' | 'uncertain' | 'limit' | 'failed';
-            };
             /**
              * This candidate's definitions, in the same shape a search result
              * carries them, so one component renders both.
@@ -6278,20 +6224,7 @@ export type IdentifyWordsData = {
         'Accept-Language'?: string;
     };
     path?: never;
-    query?: {
-        /**
-         * Legacy Nadeshiko UI locale; remove when its new SDK reaches production.
-         *
-         * @deprecated
-         */
-        locale?: 'en' | 'es';
-        /**
-         * Legacy Nadeshiko dictionary selection; remove when its new SDK reaches production.
-         *
-         * @deprecated
-         */
-        'dictionaries[]'?: Array<string>;
-    };
+    query?: never;
     url: '/api/v1/words/identify';
 };
 

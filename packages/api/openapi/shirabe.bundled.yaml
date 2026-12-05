@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Shirabe API
-  version: 0.10.0
+  version: 0.12.0
   x-logo:
     url: '%LOGO_URL%'
     altText: Shirabe
@@ -412,7 +412,7 @@ paths:
         `target.endOffset` is an optional boundary hint from the caller. A matching span is
         ranked first, but Shirabe still returns other dictionary-bearing spans that
         begin at `target.startOffset`. No caller tokenization or dictionary override is
-        accepted. This operation does not apply contextual JEV sense ranking.
+        accepted.
       tags:
         - Search
       security:
@@ -2197,7 +2197,7 @@ paths:
 
         | Rows | Rule | Why a repeat is harmless |
         |---|---|---|
-        | Reviews | Union by revlog `id`. | A known id is ignored (`INSERT OR IGNORE`). |
+        | Reviews and Resets | Union by revlog `id`; a Reset is a Manual row both apps replay a card's history after. | A known id is ignored (`INSERT OR IGNORE`). |
         | Card, reviewed on one side since the last sync | That side's state, verbatim. | The same state again is no change. |
         | Card, reviewed on both sides | Replay the merged log as Anki recomputes it (only the last run of learning rows counts; days are 86,400-second steps back from the next rollover), keeping the step of the side that reviewed last; the result goes to both. | The replay is a pure function of the log, which the union keeps fixed. |
         | Card, no review (suspend, forget, set due, deck move) | Newest `modifiedAt` wins; a tie keeps Shirabe's. | An older or equal stamp loses. |
@@ -2206,7 +2206,7 @@ paths:
         | Derived fields (pitch, audio, sentences, furigana) | Shirabe's, overwritten in Anki. | Same values again. |
         | Note type and templates | Shirabe's, restored on every sync; fields that differ by name or order refuse the page (`ANKI_NOTE_TYPE_CHANGED`). | Read-only check. |
         | Decks | Created, renamed and deleted in Shirabe only. Membership within the tree: newest wins. | Read-only on the Shirabe side. |
-        | Deletions | A grave wins over any edit. A note deleted in Anki is trashed in Shirabe; a note or deck deleted in Shirabe is removed in Anki. | Trashing a trashed note, or an unknown guid, is no change. |
+        | Deletions | A grave wins over any edit. A note deleted in Anki is trashed in Shirabe; a note or deck deleted in Shirabe is removed in Anki; a review undone in Shirabe has its revlog row deleted in Anki, and is refused if Anki sends it again (`REVIEW_DELETED`). | Trashing a trashed note, or an unknown guid, deck or revlog id, is no change. |
 
         **Cursor.** Opaque to the add-on. Shirabe pages its pull by `updated_at` and id
         across notes, cards, reviews, decks and graves, and starts each read 10 seconds
@@ -2477,6 +2477,21 @@ paths:
                       modifiedAt: '2026-11-18T08:02:44Z'
                       fields:
                         Definition: cat
+                  graves: []
+              changedInShirabe:
+                summary: A review undone, a card reset and a deck deleted in Shirabe
+                description: Since the last sync the learner undid a review of 犬, reset 猫, and deleted a deck with its one note. Anki has nothing to push.
+                value:
+                  collection:
+                    id: 6f1c2a4e-8b7d-4c1e-9a3f-2d5b7e9c1a40
+                    ankiVersion: 26.08.1
+                    rollover: 4
+                    timeZone: Europe/Madrid
+                  cursor: djE6MTc2MzQ1NjAwMDAwMDo0MTI3
+                  noteTypes: []
+                  reviews: []
+                  cards: []
+                  notes: []
                   graves: []
       responses:
         '200':
@@ -2895,6 +2910,91 @@ paths:
                         ord: 0
                         code: DECK_NOT_IN_TREE
                         detail: The card is outside the Shirabe deck tree in Anki; it stays in deck 41.
+                changedInShirabe:
+                  summary: A review undone, a card reset and a deck deleted in Shirabe
+                  value:
+                    cursor: djE6MTc2MzQ2MzIwMDAwMDo0MTU1
+                    more: false
+                    clock:
+                      rollover: 4
+                      timeZone: Europe/Madrid
+                      diverged: false
+                    preset:
+                      params:
+                        - 0.212
+                        - 1.2931
+                        - 2.3065
+                        - 8.2956
+                        - 6.4133
+                        - 0.8334
+                        - 3.0194
+                        - 0.001
+                        - 1.8722
+                        - 0.1666
+                        - 0.796
+                        - 1.4835
+                        - 0.0614
+                        - 0.2629
+                        - 1.6483
+                        - 0.6014
+                        - 1.8729
+                        - 0.5425
+                        - 0.0912
+                        - 0.0658
+                        - 0.1542
+                      retention: 0.9
+                      learningSteps: []
+                      relearningSteps:
+                        - 10
+                      maxInterval: 36500
+                    noteTypes: []
+                    decks: []
+                    notes: []
+                    cards:
+                      - guid: Sh3pV7cTn1
+                        ord: 0
+                        deckId: 41
+                        state: review
+                        suspended: false
+                        dueDate: '2026-11-19'
+                        dueAt: null
+                        stability: 9.3
+                        difficulty: 4.98
+                        reps: 4
+                        lapses: 0
+                        lastReviewAt: '2026-11-10T08:12:40Z'
+                        modifiedAt: '2026-11-19T09:01:02Z'
+                      - guid: Sh9k2LmQ4x
+                        ord: 0
+                        deckId: 41
+                        state: new
+                        suspended: false
+                        dueDate: null
+                        dueAt: null
+                        stability: null
+                        difficulty: null
+                        reps: 0
+                        lapses: 0
+                        lastReviewAt: null
+                        modifiedAt: '2026-11-19T09:03:30Z'
+                    reviews:
+                      - id: 1763543010000
+                        guid: Sh9k2LmQ4x
+                        ord: 0
+                        ease: 0
+                        type: 4
+                        ivl: 0
+                        lastIvl: 21
+                        factor: 0
+                        timeMs: 0
+                    graves:
+                      - kind: review
+                        id: 1763542860000
+                      - kind: note
+                        guid: Sh7mX2pQe5
+                      - kind: deck
+                        deckId: 57
+                    refused: []
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2994,29 +3094,6 @@ paths:
             - user:dictionary:read
       parameters:
         - $ref: '#/components/parameters/AcceptLanguage'
-        - name: locale
-          in: query
-          deprecated: true
-          description: Legacy Nadeshiko UI locale; remove when its new SDK reaches production.
-          schema:
-            type: string
-            enum:
-              - en
-              - es
-        - name: dictionaries[]
-          in: query
-          deprecated: true
-          description: Legacy Nadeshiko dictionary selection; remove when its new SDK reaches production.
-          style: form
-          explode: true
-          schema:
-            type: array
-            minItems: 1
-            maxItems: 128
-            items:
-              type: string
-              minLength: 1
-              maxLength: 128
       requestBody:
         required: true
         content:
@@ -4846,16 +4923,12 @@ components:
           description: |
             Optional token details. `study` contains private card state and requires
             `user:study:read`; the other values require only `user:dictionary:read`.
-            `posFull` and `posLabel` are deprecated legacy Nadeshiko compatibility.
-            Remove them when Nadeshiko deploys its new card/API SDK client to production.
           items:
             type: string
             enum:
               - furigana
               - morphology
               - study
-              - posFull
-              - posLabel
         sources:
           type: array
           minItems: 1
@@ -4874,14 +4947,6 @@ components:
         - sources
         - results
       properties:
-        tokens:
-          type: array
-          deprecated: true
-          description: Legacy Nadeshiko batch token projection, present only when requesting posFull or posLabel. Remove when its new card/API SDK client reaches production.
-          items:
-            type: array
-            items:
-              $ref: '#/components/schemas/LegacyParseToken'
         stackFingerprint:
           type: string
           pattern: ^[a-f0-9]{16}$
@@ -4944,8 +5009,8 @@ components:
         wordId:
           type: string
           description: |
-            The entry this token opens, as a word handle `GET /api/v1/words/{id}` accepts: the same entry the website opens for a click on this word. Absent on punctuation and on a word no enabled dictionary lists.
-          example: jmdict:1579110
+            The entry this token opens: the word handle `GET /api/v1/words/{id}` takes, and the same value as `id` on a `POST /api/v1/words/identify` candidate (`今日-きょう`, `架ける-2208960`). It is the entry the website opens for a click on this word. It is not what a save links by: `POST /api/v1/srs/saves` takes `dictionarySlug` and `sourceId`, which identify returns as each candidate's `dictionary` and `sourceId`. Absent on punctuation and on a word no enabled dictionary lists.
+          example: 今日-きょう
         reading:
           type: string
           description: Katakana reading of this occurrence when available.
@@ -5566,7 +5631,6 @@ components:
           type: string
           enum:
             - personal
-            - school
         counts:
           type: object
           required:
@@ -6484,7 +6548,7 @@ components:
               description: A personal API key, or an app acting under an OAuth grant.
             scopes:
               type: array
-              description: The scopes this credential carries. Legacy Nadeshiko grants return READ_DICTIONARY and READ_ACCOUNT until its new SDK reaches production.
+              description: The scopes this credential carries. A subset of what the owner could grant.
               items:
                 type: string
               example:
@@ -6493,32 +6557,10 @@ components:
             client:
               type: string
               description: The registered name of the app behind an OAuth grant. Absent on a personal API key, which has no app behind it to name.
-              example: Nadeshiko
-        preferences:
-          type: object
-          deprecated: true
-          description: Legacy Nadeshiko account-stack snapshot, only for legacy Nadeshiko OAuth grants. Remove when its new card/API SDK client reaches production.
-          required:
-            - dictionaries
-            - dictionaryNames
-            - stackFingerprint
-            - stackIsPrivate
-          properties:
-            dictionaries:
-              type: array
-              items:
-                type: string
-            dictionaryNames:
-              type: object
-              additionalProperties:
-                type: string
-            stackFingerprint:
-              type: string
-            stackIsPrivate:
-              type: boolean
+              example: Shirabe Reader
         entitlement:
           type: object
-          description: 'SRS entitlement, the same predicate the write endpoints gate on: a Pro subscription or a school membership. Clients (e.g. the browser extension) gate their write features on `srs`.'
+          description: 'SRS entitlement, the same predicate the write endpoints gate on: a Pro subscription. Clients (e.g. the browser extension) gate their write features on `srs`.'
           required:
             - srs
             - subscribed
@@ -6526,10 +6568,10 @@ components:
           properties:
             srs:
               type: boolean
-              description: True when the owner may write to the SRS (Pro or a school member, on an account Study is open to).
+              description: True when the owner may write to the SRS (Pro, on an account Study is open to).
             subscribed:
               type: boolean
-              description: True when the owner holds a Pro subscription (excludes school-only entitlement).
+              description: True when the owner holds a Pro subscription.
             plan:
               type: string
               example: pro
@@ -6565,7 +6607,7 @@ components:
         resource:
           type: string
           format: uri
-          description: The protected resource requested. It must match the authorization grant, or is bound to a client-credentials token. Only identified legacy Nadeshiko authorization codes and grants may omit it; an explicit mismatch is always rejected. Remove this fallback when its new card/API SDK reaches production.
+          description: The protected resource requested. It must match the authorization grant, or is bound to a client-credentials token.
         refresh_token:
           type: string
           description: '`refresh_token`: the refresh token from the last pair. Single-use.'
@@ -6599,7 +6641,7 @@ components:
           example: shrr_Qm2c…
         scope:
           type: string
-          description: The granted scopes, space-separated. Legacy Nadeshiko grants return READ_DICTIONARY and READ_ACCOUNT until its new card/API SDK reaches production.
+          description: The granted scopes, space-separated.
           example: user:dictionary:read user:profile:read
     OauthRevokeRequest:
       type: object
@@ -8038,92 +8080,18 @@ components:
           description: Distinct word cards in preferred-first order.
           items:
             $ref: '#/components/schemas/Result'
-    LegacyParseToken:
-      type: object
-      additionalProperties: false
-      deprecated: true
-      description: Legacy Nadeshiko production token projection. Remove when its new card/API SDK client reaches production.
-      required:
-        - position
-        - length
-        - surface
-      properties:
-        position:
-          type: integer
-          minimum: 0
-        length:
-          type: integer
-          minimum: 0
-        surface:
-          type: string
-        lemma:
-          type: string
-        reading:
-          type: string
-        pos:
-          type: string
-        kind:
-          type: string
-        posFull:
-          type: array
-          items:
-            type:
-              - string
-              - 'null'
-        posLabel:
-          type: string
-        furigana:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required:
-              - text
-            properties:
-              text:
-                type: string
-              ruby:
-                type: string
-        inflection:
-          type: object
-          additionalProperties: false
-          required:
-            - base
-            - labels
-          properties:
-            base:
-              type: string
-            labels:
-              type: array
-              items:
-                type: string
-        components:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required:
-              - surface
-              - offset
-              - length
-            properties:
-              surface:
-                type: string
-              offset:
-                type: integer
-                minimum: 0
-              length:
-                type: integer
-                minimum: 0
     SaveSentence:
       type: object
       additionalProperties: false
       required:
         - text
       description: |
-        One example sentence for the card. Mining the same text twice reuses the
-        owner's sentence-bank record rather than storing it again, so a line mined for
-        two words is one row backing both cards.
+        One example sentence for the card. Each capture is its own sentence, with its
+        own clip, moment, translation and page: the same line mined from two episodes
+        is two sentences. A capture is named by `segmentId` when the integration has
+        one, else by `url` and `mediaTimestampMs`; a line with neither is one sentence
+        per text. Mining the same capture again, for this word or another, reuses its
+        sentence rather than storing it twice.
       properties:
         text:
           type: string
@@ -8149,6 +8117,12 @@ components:
         integration:
           type: string
           description: Capture adapter, such as web_page, article_reader, pdf_reflow, or asbplayer.
+        segmentId:
+          type: string
+          maxLength: 200
+          description: |
+            The integration's own id for this line, such as a subtitle cue. Unique
+            within `origin`.
         mediaTimestampMs:
           type: integer
           minimum: 0
@@ -8606,8 +8580,10 @@ components:
         - factor
         - timeMs
       description: |
-        One graded review, as a row of Anki's `revlog`. Both apps keep the union of
-        both logs by `id`, so a row sent twice is stored once.
+        One graded review or Reset (Forget), as a row of Anki's `revlog`. Both apps keep
+        the union of both logs by `id`, so a row sent twice is stored once. A Reset is
+        a Manual row (`type` 4) with `ease` 0, `ivl` 0 and `factor` 0; the card's
+        scheduling history starts again after it, in both apps.
       properties:
         id:
           type: integer
@@ -8629,9 +8605,9 @@ components:
           description: The card's template ordinal within the note.
         ease:
           type: integer
-          minimum: 1
+          minimum: 0
           maximum: 4
-          description: 1 Again, 2 Hard, 3 Good, 4 Easy.
+          description: 1 Again, 2 Hard, 3 Good, 4 Easy; 0 for a Reset.
         type:
           type: integer
           enum:
@@ -8639,21 +8615,23 @@ components:
             - 1
             - 2
             - 3
+            - 4
           description: |
             Anki's revlog type when the card was answered: 0 learning, 1 review,
-            2 relearning, 3 filtered deck that reschedules. Cram rows (filtered, no
-            rescheduling), manual rows (Set Due Date, Forget) and rescheduled rows never
-            reach the scheduler and are not sent.
+            2 relearning, 3 filtered deck that reschedules, 4 manual (a Reset only).
+            Cram rows (filtered, no rescheduling), Set Due Date rows (manual with a
+            `factor`) and rescheduled rows (5) never reach the scheduler and are not
+            sent.
         ivl:
           type: integer
-          description: The interval the answer set, in days when positive, in seconds when negative. A learning step that crossed the rollover is in days.
+          description: The interval the answer set, in days when positive, in seconds when negative. A learning step that crossed the rollover is in days. 0 for a Reset.
         lastIvl:
           type: integer
           description: The interval before the answer, in the units of `ivl`.
         factor:
           type: integer
           minimum: 0
-          description: Anki's stored factor (FSRS difficulty scaled to 100 to 1000).
+          description: Anki's stored factor (FSRS difficulty scaled to 100 to 1000); 0 for a Reset.
         timeMs:
           type: integer
           minimum: 0
@@ -8788,16 +8766,26 @@ components:
       required:
         - kind
       description: |
-        A deletion marker. A note deleted in Anki (or moved to a note type that is not
-        Shirabe's) is trashed in Shirabe; a note or deck deleted in Shirabe is removed
-        from Anki. A deletion wins over any edit; a restored note comes back with a new
-        guid. Only Shirabe sends deck graves.
+        A deletion marker; a grave wins over any edit or re-sent row. Each kind names
+        what it buries in one field, and carries no other:
+
+        - `note` + `guid`: a note deleted on one side. Sent both ways: a note deleted
+          in Anki (or moved to a note type that is not Shirabe's) is trashed in
+          Shirabe, and a note purged in Shirabe is removed from Anki with its cards
+          and revlog. A restored note comes back with a new guid.
+        - `deck` + `deckId`: a deck deleted in Shirabe, removed from the Shirabe deck
+          tree in Anki. Only Shirabe sends it.
+        - `review` + `id`: a review undone in Shirabe. Anki deletes the revlog row
+          with that id; the card's restored state arrives in `cards`. Only Shirabe
+          sends it, and a review the add-on sends again under a buried id is refused
+          (`REVIEW_DELETED`).
       properties:
         kind:
           type: string
           enum:
             - note
             - deck
+            - review
         guid:
           type: string
           minLength: 1
@@ -8805,7 +8793,38 @@ components:
           description: The note's guid, for a note grave.
         deckId:
           type: integer
-          description: The Shirabe deck id, for a deck grave.
+          minimum: 1
+          description: The Shirabe deck id, as `AnkiSyncDeck.id` sent it, for a deck grave.
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The revlog id, as `AnkiSyncReview.id` sent it, for a review grave.
+      oneOf:
+        - title: Note grave
+          required:
+            - guid
+          properties:
+            kind:
+              const: note
+            deckId: false
+            id: false
+        - title: Deck grave
+          required:
+            - deckId
+          properties:
+            kind:
+              const: deck
+            guid: false
+            id: false
+        - title: Review grave
+          required:
+            - id
+          properties:
+            kind:
+              const: review
+            guid: false
+            deckId: false
     AnkiSyncRequest:
       type: object
       additionalProperties: false
@@ -8878,8 +8897,13 @@ components:
         graves:
           type: array
           maxItems: 500
+          description: Notes deleted in Anki. Deck and review graves travel only from Shirabe.
           items:
-            $ref: '#/components/schemas/AnkiSyncGrave'
+            allOf:
+              - $ref: '#/components/schemas/AnkiSyncGrave'
+              - properties:
+                  kind:
+                    const: note
     AnkiSyncDeck:
       type: object
       additionalProperties: false
@@ -8933,13 +8957,16 @@ components:
             - FIELD_NOT_EDITABLE
             - DECK_NOT_IN_TREE
             - NOT_A_GRADED_REVIEW
+            - REVIEW_DELETED
           description: |
             `UNKNOWN_NOTE`: a card or review for a guid Shirabe does not hold; send the
             note first. `NOTE_DELETED`: the note was deleted in Shirabe, and deletion
             wins. `FIELD_NOT_EDITABLE`: a field Shirabe derives, which only travels
             from Shirabe. `DECK_NOT_IN_TREE`: the card sits outside the Shirabe deck
             tree; this response's `cards` carries it with its Shirabe deck.
-            `NOT_A_GRADED_REVIEW`: a cram, manual or rescheduled row.
+            `NOT_A_GRADED_REVIEW`: a cram, Set Due Date or rescheduled row; a Reset
+            is stored. `REVIEW_DELETED`: the review was undone in Shirabe, and the
+            grave wins; this response's `graves` carries it.
         detail:
           type: string
     AnkiSyncResponse:
@@ -9130,10 +9157,6 @@ components:
       required:
         - tokens
       properties:
-        sentence:
-          type: string
-          maxLength: 10000
-          description: Required with `include=contextualRanking`; the sentence containing the requested token occurrences.
         dictionaries:
           $ref: '#/components/schemas/DictionarySelection'
         include:
@@ -9184,7 +9207,6 @@ components:
               - notes
               - relations
               - parts
-              - contextualRanking
         tokens:
           type: array
           minItems: 1
@@ -9233,14 +9255,6 @@ components:
 
                   It decides where a closed class names exactly one candidate: 君 merely READS きみ, so a spelling-only ranking answers the grain that is filed there, and `pos=pron` is what says otherwise.
                 example: verb
-              position:
-                type: integer
-                minimum: 0
-                description: Start offset in `sentence`, in UTF-16 code units. Required for contextual ranking and must select `surface` with `length`.
-              length:
-                type: integer
-                minimum: 1
-                description: Surface length in UTF-16 code units. Required for contextual ranking and must select `surface` from `sentence`.
     WordIdentify:
       type: object
       description: One answer per requested token, in the order they were sent.
@@ -9481,35 +9495,6 @@ components:
                             type: string
                             description: Opens the part at `GET /api/v1/words/{id}`. Absent when the part resolves to no word, which a client should read as "print it, do not link it".
                             example: 男
-                    contextualRanking:
-                      type: object
-                      description: |
-                        Only with `include=contextualRanking`. Ordered sense refs for
-                        this occurrence. `contextual=false` means the refs retain
-                        canonical order because the provider was unavailable,
-                        uncertain, invalid, or failed.
-                      required:
-                        - refs
-                        - contextual
-                      properties:
-                        refs:
-                          type: array
-                          items:
-                            type: string
-                        confidence:
-                          type: number
-                          minimum: 0
-                          maximum: 1
-                        contextual:
-                          type: boolean
-                        reason:
-                          type: string
-                          enum:
-                            - unavailable
-                            - invalid
-                            - uncertain
-                            - limit
-                            - failed
                     entries:
                       type: array
                       description: |

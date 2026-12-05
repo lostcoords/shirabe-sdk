@@ -1,5 +1,21 @@
 # Changelog
 
+## API 0.12.0
+
+Generated from Shirabe contract 0.12.0. It breaks callers that used the removed shapes. Contract 0.11.0 was never published on its own, so its changes are listed here too.
+
+- `Parse` loses the legacy `tokens` array of `LegacyParseToken` rows, and `LegacyParseToken` is gone. Read `results[].tokens`.
+- `ParseRequest.include` no longer takes `posFull` or `posLabel`.
+- `Me` loses `preferences`. Read the dictionary stack with `getDictionaryStack` and the reader's preferences with `getPreferences`.
+- `Deck.visibility` is only `personal`. `school` is gone.
+- `WordIdentifyRequest` loses `sentence`, `include` no longer takes `contextualRanking`, and a token loses `position` and `length`. A candidate loses `contextualRanking`. Shirabe no longer ranks senses by sentence context.
+- `SaveSentence` gains `segmentId`, the integration's own id for a mined line, which names the capture so mining it again reuses the sentence.
+- Anki sync, still planned and not served: `AnkiSyncReview.type` can be 4, a Reset; `AnkiSyncGrave.kind` can be `review`, with the revlog `id`; a refused row can carry `REVIEW_DELETED`.
+
+## Card 0.4.1
+
+Depends on exactly `@shirabe-org/api` 0.12.0. No change to the card itself.
+
 ## Card 0.4.0
 
 Depends on exactly `@shirabe-org/api` 0.10.0. Breaks hosts that compared `candidateHost`'s `Definition.entry` with a candidate `id`.
