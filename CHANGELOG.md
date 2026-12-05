@@ -1,5 +1,13 @@
 # Changelog
 
+## API 0.12.1
+
+Generated from Shirabe contract 0.12.1. Documentation only: the SRS operations' descriptions no longer cite Shirabe's internal docs, which are gone. No type or operation changed.
+
+## Card 0.4.2
+
+Depends on exactly `@shirabe-org/api` 0.12.1. No change to the card itself.
+
 ## API 0.12.0
 
 Generated from Shirabe contract 0.12.0. It breaks callers that used the removed shapes. Contract 0.11.0 was never published on its own, so its changes are listed here too.

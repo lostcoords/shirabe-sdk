@@ -1972,7 +1972,7 @@ export type Error401 = {
 };
 
 /**
- * The action needs a paid plan. The SRS is Pro (docs/srs.md §10).
+ * The action needs a paid plan. The SRS is Pro.
  */
 export type Error402 = {
     type: string;
@@ -2426,7 +2426,7 @@ export type CardSourcesRequest = {
 };
 
 /**
- * The API key owner's FSRS study settings (docs/srs.md §4, §7).
+ * The API key owner's FSRS study settings.
  */
 export type SrsSettings = {
     /**
@@ -3746,7 +3746,7 @@ export type UnsaveWordErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -3825,7 +3825,7 @@ export type SaveCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -3909,7 +3909,7 @@ export type GradeCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -3996,7 +3996,7 @@ export type StartStudySessionErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4071,7 +4071,7 @@ export type EndStudySessionErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4196,7 +4196,7 @@ export type UndoLatestReviewErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4280,7 +4280,7 @@ export type UnmarkWordKnownErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4358,7 +4358,7 @@ export type MarkWordKnownErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4544,7 +4544,7 @@ export type CreateDeckErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4615,7 +4615,7 @@ export type DeleteDeckErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4682,7 +4682,7 @@ export type UpdateDeckErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4858,7 +4858,7 @@ export type BulkUpdateCardsErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -4930,7 +4930,7 @@ export type DeleteCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5053,7 +5053,7 @@ export type UpdateCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5127,7 +5127,7 @@ export type ResumeCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5197,7 +5197,7 @@ export type SuspendCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5267,7 +5267,7 @@ export type RescopeCardErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5341,7 +5341,7 @@ export type SetCardSourcesErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5559,7 +5559,7 @@ export type UpdateSettingsErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5764,7 +5764,7 @@ export type UpsertWordNoteErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5835,7 +5835,7 @@ export type DeleteWordNoteErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5903,7 +5903,7 @@ export type UnignoreWordErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -5982,7 +5982,7 @@ export type IgnoreWordErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -6081,7 +6081,7 @@ export type BulkAddSearchErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**
@@ -6155,7 +6155,7 @@ export type SyncAnkiCollectionErrors = {
      */
     401: Error401;
     /**
-     * This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+     * This action requires Pro, the SRS is the paid product.
      */
     402: Error402;
     /**

@@ -586,7 +586,7 @@ export const listCards = <ThrowOnError extends boolean = false>(options?: Option
  * Bulk-update the owner's cards
  *
  * Apply one lifecycle / deck action to many of the owner's
- * cards at once (docs/srs.md §9). Scoped to the caller: ids that aren't the
+ * cards at once. Scoped to the caller: ids that aren't the
  * owner's are ignored. `cardAction` names the operation (`action` is reserved).
  *
  * `delete` soft-deletes into the trash (recoverable) and `restore` brings those
@@ -613,7 +613,7 @@ export const bulkUpdateCards = <ThrowOnError extends boolean = false>(options: O
  *
  * Moves one of the API key owner's cards to recoverable trash. Use the bulk
  * card operation with `cardAction=purge` for permanent removal. Requires SRS
- * entitlement, like every card mutation (docs/srs.md §10).
+ * entitlement, like every card mutation.
  *
  */
 export const deleteCard = <ThrowOnError extends boolean = false>(options: Options<DeleteCardData, ThrowOnError>): RequestResult<DeleteCardResponses, DeleteCardErrors, ThrowOnError> => (options.client ?? client).delete<DeleteCardResponses, DeleteCardErrors, ThrowOnError>({
@@ -647,7 +647,7 @@ export const getCard = <ThrowOnError extends boolean = false>(options: Options<G
  * Replace the card's definition with your own. Suspending a card, the senses
  * it covers and where its fields come from are resources of their own under
  * this path. Every mutation of an owned card requires SRS entitlement (a
- * lapsed subscriber is read-only, docs/srs.md §10).
+ * lapsed subscriber is read-only).
  *
  */
 export const updateCard = <ThrowOnError extends boolean = false>(options: Options<UpdateCardData, ThrowOnError>): RequestResult<UpdateCardResponses, UpdateCardErrors, ThrowOnError> => (options.client ?? client).patch<UpdateCardResponses, UpdateCardErrors, ThrowOnError>({
@@ -668,7 +668,7 @@ export const updateCard = <ThrowOnError extends boolean = false>(options: Option
  * Resume a suspended card
  *
  * Returns a suspended card to review. Requires SRS entitlement, like every card
- * mutation (docs/srs.md §10).
+ * mutation.
  *
  */
 export const resumeCard = <ThrowOnError extends boolean = false>(options: Options<ResumeCardData, ThrowOnError>): RequestResult<ResumeCardResponses, ResumeCardErrors, ThrowOnError> => (options.client ?? client).delete<ResumeCardResponses, ResumeCardErrors, ThrowOnError>({
@@ -686,7 +686,7 @@ export const resumeCard = <ThrowOnError extends boolean = false>(options: Option
  *
  * Shelves the card out of review: off the queue and the free card cap. Only this
  * card changes, not its siblings. Suspending a suspended card is a no-op. Requires
- * SRS entitlement, like every card mutation (docs/srs.md §10).
+ * SRS entitlement, like every card mutation.
  *
  */
 export const suspendCard = <ThrowOnError extends boolean = false>(options: Options<SuspendCardData, ThrowOnError>): RequestResult<SuspendCardResponses, SuspendCardErrors, ThrowOnError> => (options.client ?? client).post<SuspendCardResponses, SuspendCardErrors, ThrowOnError>({
@@ -704,7 +704,7 @@ export const suspendCard = <ThrowOnError extends boolean = false>(options: Optio
  *
  * Re-scopes the card's note to the listed senses of its dictionary word. Every
  * sibling card of the note changes with it. Requires SRS entitlement, like every
- * card mutation (docs/srs.md §10).
+ * card mutation.
  *
  */
 export const rescopeCard = <ThrowOnError extends boolean = false>(options: Options<RescopeCardData, ThrowOnError>): RequestResult<RescopeCardResponses, RescopeCardErrors, ThrowOnError> => (options.client ?? client).patch<RescopeCardResponses, RescopeCardErrors, ThrowOnError>({
@@ -728,7 +728,7 @@ export const rescopeCard = <ThrowOnError extends boolean = false>(options: Optio
  * (`shirabe`). Either choice for `meaning` settles a definition-drift flag:
  * `shirabe` takes the dictionary's current text, `mine` keeps yours. The note
  * changes for every sibling card. Requires SRS entitlement, like every card
- * mutation (docs/srs.md §10).
+ * mutation.
  *
  */
 export const setCardSources = <ThrowOnError extends boolean = false>(options: Options<SetCardSourcesData, ThrowOnError>): RequestResult<SetCardSourcesResponses, SetCardSourcesErrors, ThrowOnError> => (options.client ?? client).patch<SetCardSourcesResponses, SetCardSourcesErrors, ThrowOnError>({
@@ -783,7 +783,7 @@ export const studyStats = <ThrowOnError extends boolean = false>(options?: Optio
 /**
  * Get the owner's FSRS study settings
  *
- * The API key owner's study settings (docs/srs.md §4, §7).
+ * The API key owner's study settings.
  */
 export const getSettings = <ThrowOnError extends boolean = false>(options?: Options<GetSettingsData, ThrowOnError>): RequestResult<GetSettingsResponses, GetSettingsErrors, ThrowOnError> => (options?.client ?? client).get<GetSettingsResponses, GetSettingsErrors, ThrowOnError>({
     security: [{
@@ -821,7 +821,7 @@ export const updateSettings = <ThrowOnError extends boolean = false>(options: Op
  * Review forecast (due-counts per day)
  *
  * Due-counts per study day for the next `days` (default 30, capped 90), split
- * young (stability < 21d) vs mature, with overdue folded into today (docs/srs.md §8).
+ * young (stability < 21d) vs mature, with overdue folded into today.
  *
  */
 export const getForecast = <ThrowOnError extends boolean = false>(options?: Options<GetForecastData, ThrowOnError>): RequestResult<GetForecastResponses, GetForecastErrors, ThrowOnError> => (options?.client ?? client).get<GetForecastResponses, GetForecastErrors, ThrowOnError>({
@@ -937,9 +937,8 @@ export const ignoreWord = <ThrowOnError extends boolean = false>(options: Option
  * Add a search's words to a deck
  *
  * Bulk-seeds the words matching a search query into a deck (new or existing),
- * skipping ones you already have as a card, marked known, or ignored
- * (docs/srs.md §13b). Word results only; capped at 5000. Requires SRS
- * entitlement.
+ * skipping ones you already have as a card, marked known, or ignored. Word
+ * results only; capped at 5000. Requires SRS entitlement.
  *
  */
 export const bulkAddSearch = <ThrowOnError extends boolean = false>(options: Options<BulkAddSearchData, ThrowOnError>): RequestResult<BulkAddSearchResponses, BulkAddSearchErrors, ThrowOnError> => (options.client ?? client).post<BulkAddSearchResponses, BulkAddSearchErrors, ThrowOnError>({

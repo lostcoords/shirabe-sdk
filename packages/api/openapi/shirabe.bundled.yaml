@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Shirabe API
-  version: 0.12.0
+  version: 0.12.1
   x-logo:
     url: '%LOGO_URL%'
     altText: Shirabe
@@ -1309,7 +1309,7 @@ paths:
       summary: Bulk-update the owner's cards
       description: |
         Apply one lifecycle / deck action to many of the owner's
-        cards at once (docs/srs.md §9). Scoped to the caller: ids that aren't the
+        cards at once. Scoped to the caller: ids that aren't the
         owner's are ignored. `cardAction` names the operation (`action` is reserved).
 
         `delete` soft-deletes into the trash (recoverable) and `restore` brings those
@@ -1423,7 +1423,7 @@ paths:
         Replace the card's definition with your own. Suspending a card, the senses
         it covers and where its fields come from are resources of their own under
         this path. Every mutation of an owned card requires SRS entitlement (a
-        lapsed subscriber is read-only, docs/srs.md §10).
+        lapsed subscriber is read-only).
       tags:
         - Cards
       security:
@@ -1470,7 +1470,7 @@ paths:
       description: |
         Moves one of the API key owner's cards to recoverable trash. Use the bulk
         card operation with `cardAction=purge` for permanent removal. Requires SRS
-        entitlement, like every card mutation (docs/srs.md §10).
+        entitlement, like every card mutation.
       tags:
         - Cards
       security:
@@ -1507,7 +1507,7 @@ paths:
       description: |
         Shelves the card out of review: off the queue and the free card cap. Only this
         card changes, not its siblings. Suspending a suspended card is a no-op. Requires
-        SRS entitlement, like every card mutation (docs/srs.md §10).
+        SRS entitlement, like every card mutation.
       tags:
         - Cards
       security:
@@ -1546,7 +1546,7 @@ paths:
       summary: Resume a suspended card
       description: |
         Returns a suspended card to review. Requires SRS entitlement, like every card
-        mutation (docs/srs.md §10).
+        mutation.
       tags:
         - Cards
       security:
@@ -1587,7 +1587,7 @@ paths:
       description: |
         Re-scopes the card's note to the listed senses of its dictionary word. Every
         sibling card of the note changes with it. Requires SRS entitlement, like every
-        card mutation (docs/srs.md §10).
+        card mutation.
       tags:
         - Cards
       security:
@@ -1638,7 +1638,7 @@ paths:
         (`shirabe`). Either choice for `meaning` settles a definition-drift flag:
         `shirabe` takes the dictionary's current text, `mine` keeps yours. The note
         changes for every sibling card. Requires SRS entitlement, like every card
-        mutation (docs/srs.md §10).
+        mutation.
       tags:
         - Cards
       security:
@@ -1739,7 +1739,7 @@ paths:
     get:
       operationId: getSettings
       summary: Get the owner's FSRS study settings
-      description: The API key owner's study settings (docs/srs.md §4, §7).
+      description: The API key owner's study settings.
       tags:
         - Progress
       security:
@@ -1813,7 +1813,7 @@ paths:
       summary: Review forecast (due-counts per day)
       description: |
         Due-counts per study day for the next `days` (default 30, capped 90), split
-        young (stability < 21d) vs mature, with overdue folded into today (docs/srs.md §8).
+        young (stability < 21d) vs mature, with overdue folded into today.
       tags:
         - Progress
       security:
@@ -2109,9 +2109,8 @@ paths:
       summary: Add a search's words to a deck
       description: |
         Bulk-seeds the words matching a search query into a deck (new or existing),
-        skipping ones you already have as a card, marked known, or ignored
-        (docs/srs.md §13b). Word results only; capped at 5000. Requires SRS
-        entitlement.
+        skipping ones you already have as a card, marked known, or ignored. Word
+        results only; capped at 5000. Requires SRS entitlement.
       tags:
         - Decks
       security:
@@ -7691,7 +7690,7 @@ components:
           type: string
     Error402:
       type: object
-      description: The action needs a paid plan. The SRS is Pro (docs/srs.md §10).
+      description: The action needs a paid plan. The SRS is Pro.
       required:
         - type
         - title
@@ -8428,7 +8427,7 @@ components:
             - shirabe
     SrsSettings:
       type: object
-      description: The API key owner's FSRS study settings (docs/srs.md §4, §7).
+      description: The API key owner's FSRS study settings.
       required:
         - desiredRetention
         - maxIntervalDays
@@ -9782,7 +9781,7 @@ components:
                 error_description: Unknown client, or the client secret does not match.
                 instance: req-7f3a9b2c
     PaymentRequired:
-      description: This action requires Pro, the SRS is the paid product (docs/srs.md §10).
+      description: This action requires Pro, the SRS is the paid product.
       content:
         application/json:
           schema:
