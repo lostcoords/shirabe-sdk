@@ -1,6 +1,6 @@
 import { cardTokenAttributes, type CardToken, type WordCardHost } from "./host.js";
 
-const JAPANESE = /[぀-ヿ㐀-䶿一-鿿々〆〇〻ー]/;
+const JAPANESE = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}々〆〇〻ーｦ-ﾟ０-９Ａ-Ｚａ-ｚ]/u;
 
 const SKIP = "script, style, noscript, rt, rp, input, textarea, select, button, summary, label, audio, video, iframe, [contenteditable]:not([contenteditable='false']), [hidden], [inert], [aria-hidden='true'], [data-sb-skip], .sb-host";
 

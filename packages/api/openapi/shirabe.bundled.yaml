@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Shirabe API
-  version: 0.13.0
+  version: 0.14.0
   x-logo:
     url: '%LOGO_URL%'
     altText: Shirabe
@@ -44,11 +44,23 @@ info:
     legacy bearer credential for their owner, but new integrations should use
     OAuth.
 
-    Rate limits belong to the authenticated credential and refill every minute. Exceed one
+    Rate limits belong to the authenticated credential and refill every minute;
+    requests without a token share a smaller budget per IP address. Every answer
+    counted against a budget carries `RateLimit-Policy` and `RateLimit`
+    (draft-ietf-httpapi-ratelimit-headers, revision 12). Exceed one
     and the server returns `429 Too Many Requests` with
     `code: RATE_LIMIT_EXCEEDED` and a `Retry-After`. A request that is too
     LARGE is a different answer, `413`, which no amount of waiting fixes.
     `GET /api/v1/me` reports both ceilings.
+
+    **Versioning and deprecation.** The major version is in the path
+    (`/api/v1`), and changes within it are additive, so clients ignore fields
+    they don't know. A breaking change ships under a new path version beside
+    v1. An operation that is going away is marked `deprecated` here and
+    answers with `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and a
+    `Link` with `rel="deprecation"` to
+    [the policy](https://shirabe.org/docs#versioning), at least 90 days before
+    its sunset date. `info.version` follows semantic versioning.
 
     Error responses follow the RFC 9457 "Problem Details" body shape,
     served as `application/json`. Every error carries `type`, `title`,
@@ -152,7 +164,11 @@ paths:
             - user:dictionary:read
       responses:
         '405':
-          description: Standalone SSE sessions are not supported.
+          description: Standalone SSE sessions are not supported. `Allow` names POST.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error405'
     post:
       operationId: callMcp
       summary: Call the Shirabe MCP server
@@ -190,6 +206,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '406':
           description: The client must accept both application/json and text/event-stream.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error406'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '429':
@@ -623,6 +643,8 @@ paths:
           $ref: '#/components/responses/PaymentRequired'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -929,8 +951,9 @@ paths:
       description: |
         Takes every card the word holds out of review, still counted as known: the
         website's Known button. A word with no card gets one, made only for this
-        claim. Cards are found the way every word endpoint finds them: by lemma and
-        reading, under any spelling that names only the word's dictionary entry.
+        claim. A portable entry handle selects the cards for that entry.
+        Otherwise lemma and reading select cards under spellings that name only
+        the word's dictionary entry.
         Send an `Idempotency-Key` so a retry after a lost response gets the first
         request's answer.
       tags:
@@ -984,7 +1007,8 @@ paths:
         A card that exists only because the word was marked known, and was never
         reviewed, is deleted for good. A card that was saved or studied goes back to
         its schedule with its history. Taking back a word that is not known is not
-        an error; the answer simply says what the word holds.
+        an error; the answer simply says what the word holds. A portable entry
+        handle selects only that entry.
       tags:
         - Review
       security:
@@ -5570,7 +5594,7 @@ components:
           example: 猫
         reading:
           type: string
-          description: Omit to mark the word known in every reading you hold a card for.
+          description: Without an entry handle, omit to mark the word known in every reading you hold a card for.
         meaning:
           type: string
           description: Your own definition, used only when the word has no card yet and no dictionary entry to follow.
@@ -5594,7 +5618,12 @@ components:
           type: array
           minItems: 1
           maxItems: 500
-          description: Dictionary forms, as bare strings or { lemma } objects.
+          description: |
+            Dictionary forms. A bare string or an object with only lemma aggregates all
+            cards for that spelling. Supply reading to narrow an unlinked selection.
+            Supply dictionarySlug and sourceId to select the linked entry, whose
+            cards are keyed by entry and sense scope across its readings. Distinct
+            selectors are returned in request order.
           items:
             oneOf:
               - type: string
@@ -5608,6 +5637,23 @@ components:
                     type: string
                     minLength: 1
                     maxLength: 512
+                  reading:
+                    type: string
+                    minLength: 1
+                    maxLength: 512
+                  dictionarySlug:
+                    type: string
+                    minLength: 1
+                    maxLength: 200
+                  sourceId:
+                    type: string
+                    minLength: 1
+                    maxLength: 200
+                dependentRequired:
+                  dictionarySlug:
+                    - sourceId
+                  sourceId:
+                    - dictionarySlug
           example:
             - 猫
             - 犬
@@ -7983,6 +8029,33 @@ components:
             - result
         - required:
             - error
+    Error406:
+      type: object
+      description: The request's Accept header leaves out a response type the operation requires.
+      required:
+        - type
+        - title
+        - status
+        - code
+        - instance
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          enum:
+            - 406
+        detail:
+          type: string
+        code:
+          type: string
+          enum:
+            - NOT_ACCEPTABLE
+        instance:
+          type: string
     Error503:
       type: object
       description: The operation is temporarily unavailable.
@@ -8142,6 +8215,45 @@ components:
           description: |
             End of the line in the media. Both ends, because a start alone can seek to
             the moment but neither stop at it nor re-cut the clip.
+        target:
+          type: object
+          additionalProperties: false
+          required:
+            - startOffset
+            - endOffset
+            - surface
+          description: |
+            The exact occurrence the learner selected in this sentence, measured
+            in UTF-16 code units of the submitted `text`. It can cover part of a
+            token or several tokens. Both ends must be grapheme boundaries and
+            the slice must equal `surface` exactly. The selected characters must
+            remain after trimming outer whitespace. A stale or invalid selection
+            rejects the whole save. If also sent, `targetIndex` must select this
+            exact range in `tokens`. Re-saving a linked capture keeps its first
+            recorded selection.
+          properties:
+            startOffset:
+              type: integer
+              minimum: 0
+              description: Inclusive UTF-16 offset in this sentence.
+            endOffset:
+              type: integer
+              minimum: 1
+              description: Exclusive UTF-16 offset in this sentence.
+            surface:
+              type: string
+              minLength: 1
+              description: Exact source text of this occurrence, before normalization.
+            reading:
+              type: string
+              minLength: 1
+              maxLength: 500
+              description: |
+                Kana pronunciation of exactly this occurrence, as supplied by
+                matching ruby or a reading for the complete selected span. Omit it
+                when the source reading is unknown or covers a different span.
+                Stored as normalized katakana for this example only. The saved
+                word still uses the dictionary reading in the outer request.
         targetIndex:
           type: integer
           minimum: 0
@@ -8159,7 +8271,9 @@ components:
 
             Optional and advisory. Omit it and the server segments the line itself, as
             it always has. A cut whose surfaces do not rejoin to `text` exactly is
-            dropped whole rather than partly believed.
+            discarded. When storing a valid cut, the server trims outer whitespace
+            from the sentence and from the edge tokens. It adjusts the stored
+            index for any leading tokens removed entirely.
           items:
             type: object
             required:
@@ -8188,6 +8302,15 @@ components:
         lemma:
           type: string
           example: 猫
+        reading:
+          type: string
+          description: Reading selector echoed for a scoped batch lookup.
+        dictionarySlug:
+          type: string
+          description: Dictionary selector echoed for a scoped batch lookup.
+        sourceId:
+          type: string
+          description: Source entry selector echoed for a scoped batch lookup.
         state:
           $ref: '#/components/schemas/WordState'
         decks:
@@ -8283,37 +8406,6 @@ components:
           type: string
           description: |
             Present when a mined line's clip or screenshot could not be attached, and why. The card and the line were saved without it.
-    ReviewResponse:
-      type: object
-      description: A graded card plus the four next-grade interval previews.
-      required:
-        - reviewId
-        - card
-        - intervals
-      properties:
-        reviewId:
-          type: integer
-          minimum: 1
-          example: 731
-          description: Retain this ID to undo this review. An undo request never selects a different review.
-        card:
-          $ref: '#/components/schemas/Card'
-        intervals:
-          type: object
-          description: Human-readable interval each button would schedule next ("5h", "1d", "3mo").
-          properties:
-            again:
-              type: string
-              example: 5h
-            hard:
-              type: string
-              example: 1d
-            good:
-              type: string
-              example: 2d
-            easy:
-              type: string
-              example: 8d
     Error409:
       type: object
       description: A submitted revision, identity or retry receipt conflicts with current state.
@@ -8347,6 +8439,37 @@ components:
             - STALE_RESOURCE
         instance:
           type: string
+    ReviewResponse:
+      type: object
+      description: A graded card plus the four next-grade interval previews.
+      required:
+        - reviewId
+        - card
+        - intervals
+      properties:
+        reviewId:
+          type: integer
+          minimum: 1
+          example: 731
+          description: Retain this ID to undo this review. An undo request never selects a different review.
+        card:
+          $ref: '#/components/schemas/Card'
+        intervals:
+          type: object
+          description: Human-readable interval each button would schedule next ("5h", "1d", "3mo").
+          properties:
+            again:
+              type: string
+              example: 5h
+            hard:
+              type: string
+              example: 1d
+            good:
+              type: string
+              example: 2d
+            easy:
+              type: string
+              example: 8d
     StudySession:
       type: object
       required:
@@ -9874,7 +9997,8 @@ components:
         There is one kind of 429 now. It comes from in front of the application, which
         is why the answer is a wait and nothing else: the budget it names refills on a
         fixed 60-second window, so retrying after the header says is enough. There is
-        no monthly quota and no `RateLimit-*` fields to read.
+        no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+        successful answer carries them too, so a client can slow down before this.
 
         A request that is too LARGE is not this: that answers 413 with no
         `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -9882,6 +10006,10 @@ components:
       headers:
         Retry-After:
           $ref: '#/components/headers/RetryAfter'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimitPolicy'
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
       content:
         application/json:
           schema:
@@ -9991,6 +10119,23 @@ components:
         type: integer
         minimum: 1
         example: 60
+    RateLimitPolicy:
+      description: |
+        The request budget this answer was counted against, as a quota policy of
+        draft-ietf-httpapi-ratelimit-headers (revision 12): `q` requests per `w`
+        seconds. `"requests"` is a credential's budget, `"anonymous"` the budget
+        shared by requests without a token from one IP address.
+      schema:
+        type: string
+        example: '"requests";q=60;w=60'
+    RateLimit:
+      description: |
+        What is left of that budget (draft-ietf-httpapi-ratelimit-headers, revision
+        12): `a` requests available, and `w` the seconds until the window resets.
+        On a 429, `a` is 0 and `Retry-After` takes precedence.
+      schema:
+        type: string
+        example: '"requests";a=41;w=23'
 x-tagGroups:
   - name: Lookup
     tags:

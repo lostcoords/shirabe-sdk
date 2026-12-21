@@ -1,6 +1,6 @@
-import type { CardEvent, LookupContext, LookupKind, LookupResult, Outcome, Rating, WordCardHost } from "./host.js";
+import type { CardEvent, LookupContext, LookupFound, LookupKind, LookupResult, Outcome, Rating, WordCardHost } from "./host.js";
 import type { Definition, Example, GlossLanguage, KanjiDetail, Sense, SenseChip, StudyDetails, TokenCandidate } from "./types.js";
-import { rangeFromCaret, selectionText } from "./dom-text.js";
+import { caretAtStart, rangeFromCaret, selectionText, textRangesFromCaret } from "./dom-text.js";
 import { placeCard } from "./placement.js";
 import { appendFurigana, appendFuriganaSegments, hiraToKata, kataToHira, type FuriganaSegment } from "./furigana.js";
 import { isR2AudioUrl, isSnapshotRecordingFilename } from "./audio.js";
@@ -201,7 +201,8 @@ function applyCustomCss(css: string): void {
 function pickedSenses(): string[] | undefined {
   if (!sensePicks.length) return undefined;
   const ticked = sensePicks.filter((box) => box.checked).map((box) => box.dataset.ref!).filter(Boolean);
-  if (ticked.length === 0 || ticked.length === sensePicks.length) return undefined;
+  if (ticked.length === 0) return undefined;
+  if (ticked.length === sensePicks.length && !sensePickWord?.dataset.savedSenses) return undefined;
   return ticked;
 }
 
@@ -385,17 +386,18 @@ export function showNow(word: HTMLElement): void {
 // Yomitan-style lookup without rewriting the page first. The scanner gives us
 // the text window beginning at the caret and the first character's rectangle. A detached word
 // element carries the same action data contract as parsed `.sb-word` spans.
-let scheduledScan: { node?: Text; offset?: number; query: string; sentence: string } | null = null;
+let scheduledScan: { node?: Text; offset?: number; key: string } | null = null;
 
 export function scheduleTextLookup(query: string, rect: DOMRect, sentence: string, targetStart = 0, anchor?: ScanAnchor,
-  kind: "text" | "word" = "text", scan: { immediate?: boolean; contextual?: boolean } = {}): void {
+  kind: "text" | "word" = "text", scan: { immediate?: boolean; contextual?: boolean; surface?: string; reading?: string } = {}): void {
   window.clearTimeout(hideTimer);
-  const key = `scan:${JSON.stringify([kind, scan.contextual, query, sentence, targetStart, Math.round(rect.left), Math.round(rect.top)])}`;
-  if (currentKey === key) return;
+  const key = `scan:${JSON.stringify([kind, scan.contextual, query, sentence, targetStart, scan.surface, scan.reading, Math.round(rect.left), Math.round(rect.top)])}`;
+  const previousAnchor = currentTarget?.scanOrigin;
+  if (currentKey === key && previousAnchor?.node === anchor?.node && previousAnchor?.offset === anchor?.offset) return;
   if (!scan.immediate && scheduledScan && showTimer !== undefined && scheduledScan.node === anchor?.node
-    && scheduledScan.offset === anchor?.offset && scheduledScan.query === query && scheduledScan.sentence === sentence) return;
+    && scheduledScan.offset === anchor?.offset && scheduledScan.key === key) return;
   window.clearTimeout(showTimer);
-  scheduledScan = { node: anchor?.node, offset: anchor?.offset, query, sentence };
+  scheduledScan = { node: anchor?.node, offset: anchor?.offset, key };
   showTimer = window.setTimeout(() => {
     showTimer = undefined;
     scheduledScan = null;
@@ -405,9 +407,11 @@ export function scheduleTextLookup(query: string, rect: DOMRect, sentence: strin
     word.dataset.state = "none";
     word.dataset.sentence = sentence;
     word.dataset.targetStart = String(targetStart);
-    optional().rememberOrigin?.(word, anchor?.node.parentElement); // the detached span's link back to the page
-    void showTarget({ key, query, rect, word, depth: 0,
-      anchor, kind, ...(scan.contextual && kind === "text" ? { context: { text: sentence, startOffset: targetStart } } : {}) });
+    optional().rememberOrigin?.(word, anchor?.node.parentElement, anchor);
+    const context = scan.contextual && kind === "text"
+      ? { text: sentence, startOffset: targetStart, surface: scan.surface, reading: scan.reading }
+      : undefined;
+    void showTarget({ key, query, rect, word, depth: 0, anchor, scanOrigin: anchor, kind, context });
   }, scan.immediate ? 0 : Math.min(options.lookupDelay, 50));
 }
 
@@ -457,11 +461,11 @@ function markOpenWord(word: HTMLElement | null): void {
   markedWord = next;
   markedWord?.classList.add(OPEN_WORD);
 }
-function highlightScan(range: Range | null): void {
+function highlightScan(ranges: Range[]): void {
   const registry = (globalThis.CSS as unknown as { highlights?: { set(name: string, value: unknown): void; delete(name: string): void } } | undefined)?.highlights;
   const HighlightCtor = (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
   if (!registry || !HighlightCtor) return;
-  if (range) registry.set(SCAN_HIGHLIGHT, new HighlightCtor(range));
+  if (ranges.length) registry.set(SCAN_HIGHLIGHT, new HighlightCtor(...ranges));
   else registry.delete(SCAN_HIGHLIGHT);
 }
 
@@ -471,12 +475,13 @@ function hide(): void {
   box?.classList.remove("sb-visible");
   currentKey = null;
   currentTarget = null;
+  optional().onActiveLookupWord?.(null);
   markOpenWord(null);
   // Retire the in-flight lookup too. Without this its `mine !== token` guard
   // still passes, and a lookup the user already dismissed goes on to register a
   // scan highlight: a highlighted span on the page with no card above it.
   token++;
-  highlightScan(null);
+  highlightScan([]);
   if (closedWord) options.onClose?.(closedWord);
 }
 
@@ -505,6 +510,7 @@ function liveRect(target: PopupTarget): DOMRect {
   if (target.anchor?.node.isConnected) {
     return rangeFromCaret(target.anchor.node, target.anchor.offset, 1).getBoundingClientRect();
   }
+  if (target.originWord?.isConnected) return target.originWord.getBoundingClientRect();
   return target.rect;
 }
 
@@ -572,12 +578,25 @@ function wordTarget(word: HTMLElement): PopupTarget {
   const stored = wordCandidates.get(word);
   const candidates = optional().candidatesFor?.(word) ?? (stored && stored.surface === context.surface
     && stored.candidates.some((candidate) => candidate.entry === pick) ? stored.candidates : undefined);
-  return { key: `word:${JSON.stringify([query, lemma, pick, context])}`, query, lemma, pick, context, candidates,
-    inflection, rect: word.getBoundingClientRect(), word, depth: 0 };
+  const anchor = word.dataset.fragmentOffset !== undefined ? caretAtStart(word) : undefined;
+  const cue = word.closest("[data-media-timestamp]")?.getAttribute("data-media-timestamp");
+  return { key: `word:${JSON.stringify([query, lemma, pick, context, cue])}`, query, lemma, pick, context, candidates,
+    inflection, rect: word.getBoundingClientRect(), word, depth: 0, anchor };
 }
 
 function showWord(word: HTMLElement): void {
-  void showTarget(wordTarget(word));
+  const target = wordTarget(word);
+  if (word === (currentTarget?.originWord ?? currentTarget?.word) && target.key === currentKey) return;
+  if (word.isConnected && word.dataset.sentence) optional().rememberOrigin?.(word, word, target.anchor);
+  if (word.isConnected && optional().study?.stateForWord) {
+    // The mark carries page coverage. The popup may resolve a different entry
+    // or be unable to check it, so its actions need their own word state.
+    target.originWord = word;
+    target.word = word.cloneNode(false) as HTMLElement;
+    clearStudyWord(target.word);
+    optional().rememberOrigin?.(target.word, word, target.anchor, word);
+  }
+  void showTarget(target);
 }
 
 // Where a raw-text scan started, so we can highlight exactly the matched span on
@@ -588,6 +607,9 @@ type ScanAnchor = { node: Text; offset: number; at?: (sentenceOffset: number) =>
 type PopupTarget = {
   key: string; query: string; rect: DOMRect; word: HTMLElement; depth: number;
   kind?: LookupKind; anchor?: ScanAnchor;
+  originWord?: HTMLElement;
+  scanOrigin?: ScanAnchor;
+  found?: LookupFound;
   /** The token's dictionary form, which an entry lookup ranks its candidates by. */
   lemma?: string;
   pick?: string;
@@ -638,17 +660,18 @@ async function showTarget(target: PopupTarget, retrying = false): Promise<void> 
     let origin = document.activeElement;
     while (origin?.shadowRoot?.activeElement) origin = origin.shadowRoot.activeElement;
     returnFocus = origin instanceof HTMLElement && origin !== document.body && origin !== host
-      ? origin : target.word.isConnected ? target.word : target.anchor?.node.parentElement ?? null;
+      ? origin : target.originWord ?? (target.word.isConnected ? target.word : target.anchor?.node.parentElement ?? null);
   }
   currentKey = target.key;
   currentTarget = target;
+  optional().onActiveLookupWord?.(null);
   currentDepth = target.depth;
-  markOpenWord(target.word);
+  markOpenWord(target.anchor ? null : target.originWord ?? target.word);
   if (!navigatingHistory && !retrying) recordHistory(target);
   navigatingHistory = false;
   refreshHistoryNav();
   const mine = ++token;
-  highlightScan(null); // drop any previous scan highlight until this match resolves
+  highlightScan([]); // drop any previous scan highlight until this match resolves
 
   const el = element();
   if (box) box.style.height = "";
@@ -686,7 +709,7 @@ async function showTarget(target: PopupTarget, retrying = false): Promise<void> 
   // the definition it lands on is a definition like any other.
   let res: LookupResult;
   try {
-    res = retrying ? await requestLookup(target, backend()) : await lookupTarget(target, backend(), false);
+    res = target.found ?? (retrying ? await requestLookup(target, backend()) : await lookupTarget(target, backend(), false));
   } catch {
     res = { status: "failed", message: "Definitions are unavailable. Please try again later." };
   }
@@ -753,10 +776,19 @@ async function showTarget(target: PopupTarget, retrying = false): Promise<void> 
     }
   }
   const studyStatus = readOnly && res.definition ? block("sb-study-status", "") : undefined;
+  const study = canMine() ? optional().study : undefined;
+  const hasScopedState = Boolean(study?.stateForWord);
   if (studyStatus) studyStatus.hidden = true;
   if (res.definition) {
     if (res.scanStart !== undefined && target.kind === "text") {
-      target.anchor = target.anchor?.at?.(res.scanStart) ?? target.anchor;
+      const anchor = target.anchor?.at?.(res.scanStart);
+      if (anchor) {
+        target.anchor = anchor;
+        optional().rememberOrigin?.(target.word, anchor.node.parentElement, anchor, target.word);
+      } else if (target.word.dataset.targetStart !== String(res.scanStart)) {
+        // The lookup found an earlier start that the caller cannot map to DOM.
+        target.anchor = undefined;
+      }
       target.word.dataset.targetStart = String(res.scanStart);
       target.context = { ...target.context, startOffset: res.scanStart };
     }
@@ -771,36 +803,53 @@ async function showTarget(target: PopupTarget, retrying = false): Promise<void> 
     if (target.candidates) wordCandidates.set(target.word, { surface: target.word.dataset.surface, candidates: target.candidates });
     const studyReading = res.definition.baseReading ?? res.definition.reading;
     if (studyReading) target.word.dataset.reading = studyReading;
+    else delete target.word.dataset.reading;
     // The entry behind the word the reader is looking at, so a Quick Save posts
     // the same dictionary handle the full form does and the card lands linked.
     if (res.definition.entry) target.word.dataset.entry = res.definition.entry;
     else delete target.word.dataset.entry;
     const matched = res.definition.sourceForm ?? target.context?.surface ?? target.query;
-    const targetStart = Number(target.word.dataset.targetStart);
-    if (Number.isInteger(targetStart) && targetStart >= 0) {
-      target.word.dataset.targetEnd = String(targetStart + matched.length);
+    if (studyReading && matched === studyBase && !res.definition.inflection?.length) {
+      target.word.dataset.matchedReading = studyReading;
+    } else {
+      delete target.word.dataset.matchedReading;
     }
-    // Snap the on-page highlight to exactly the matched span (raw-text scans).
-    if (target.anchor?.node.isConnected) highlightScan(rangeFromCaret(target.anchor.node, target.anchor.offset, matched.length));
-    if (canMine()) {
-      const details_ = await backend().study?.states([studyBase]).catch(() => null);
+    const targetStart = Number(target.word.dataset.targetStart);
+    if (Number.isInteger(targetStart) && targetStart >= 0 && matched &&
+      target.word.dataset.sentence?.slice(targetStart, targetStart + matched.length) === matched) {
+      target.word.dataset.targetEnd = String(targetStart + matched.length);
+    } else {
+      delete target.word.dataset.targetEnd;
+    }
+    if (target.anchor?.node.isConnected && target.anchor.offset <= target.anchor.node.length) {
+      const ranges = textRangesFromCaret(target.anchor.node, target.anchor.offset, matched.length);
+      if (ranges.map(String).join("") === matched) highlightScan(ranges);
+    }
+    if (hasScopedState) {
+      // Marker colors are aggregated by lemma. Keep the popup's actions
+      // neutral until the exact entry and reading have been checked.
+      clearStudyWord(target.word);
+    } else if (study) {
+      const details = await lookupStudyState(study, target.word, studyBase);
       if (mine !== token) return;
-      const details = details_?.[studyBase];
       if (details) {
-        backend().study?.apply(target.word, details);
-        // One resolver for the destination, so a word with a card per meaning
-        // can't get a deep link here and the card browser everywhere else.
-        if (details.cardId != null) target.word.dataset.cardUrl = await backend().study?.urlForWord(target.word) ?? target.word.dataset.cardUrl;
-      } else if (details_) {
+        study.apply(target.word, details);
+        if (details.cardId != null) {
+          target.word.dataset.cardUrl = await study.urlForWord(target.word).catch(() => undefined) ?? target.word.dataset.cardUrl;
+        }
+      } else if (details === undefined) {
         target.word.dataset.state = "none";
       }
     }
   }
+  if (mine !== token) return;
   if (root?.activeElement && el.contains(root.activeElement)) box?.focus({ preventScroll: true });
   el.replaceChildren(...definitionRows(res.definition, target.query, target.word, studyStatus, res.alternatives));
   reveal();
   optional().onDefinitionRendered?.(res.definition);
+  optional().onActiveLookupWord?.(res.definition ? target.word : null);
   if (studyStatus) void refreshReadOnlyStudy(target, mine, studyStatus);
+  if (study && hasScopedState && res.definition) void refreshSelectedStudy(study, target.word, res.definition, mine, el);
   // Which of the two happened matters: a card that renders and a card that says
   // "no entry" look the same in a count of openings, and they are opposite
   // answers about whether the dictionary is doing its job.
@@ -811,16 +860,47 @@ async function showTarget(target: PopupTarget, retrying = false): Promise<void> 
   });
 }
 
+async function lookupStudyState(study: NonNullable<WordCardHost["study"]>, word: HTMLElement, lemma: string): Promise<StudyDetails | null | undefined> {
+  try {
+    if (study.stateForWord) return await study.stateForWord(word);
+    const states = await study.states([lemma]);
+    return states ? states[lemma] : null;
+  } catch {
+    return null;
+  }
+}
+
+async function refreshSelectedStudy(study: NonNullable<WordCardHost["study"]>, word: HTMLElement, definition: Definition,
+  mine: number, element: HTMLElement): Promise<void> {
+  const details = await lookupStudyState(study, word, word.dataset.lemma ?? definition.headword);
+  const actions = element.querySelector<HTMLElement>(".sb-actions");
+  if (mine !== token || !details || !actions || actions.dataset.running === "true" || pinned ||
+    word.dataset.state !== "none" || word.dataset.cardId) return;
+
+  study.apply(word, details);
+  if (sensePickWord === word) {
+    const covered = coveredSenses(word);
+    sensePicks = sensePicks.filter((pick) => {
+      if (covered !== "all" && !covered.has(pick.dataset.ref ?? "")) return true;
+      const row = pick.closest(".sb-sense-row");
+      row?.classList.add("sb-sense-saved");
+      row?.querySelector(".sb-sense-body")?.append(chip("sb-sense-saved-mark", "Saved"));
+      pick.remove();
+      return false;
+    });
+  }
+  renderActions(word, actions, definition);
+}
+
 async function refreshReadOnlyStudy(target: PopupTarget, mine: number, status: HTMLElement): Promise<void> {
   const study = backend().study;
   const lemma = target.word.dataset.lemma;
   if (!study || !lemma) return;
   try {
-    const all = await study.states([lemma]);
+    const details = await lookupStudyState(study, target.word, lemma);
     if (mine !== token || !visible() || !status.isConnected) return;
-    const details = all?.[lemma];
     if (!details) {
-      if (all) target.word.dataset.state = "none";
+      if (details === undefined) target.word.dataset.state = "none";
       return;
     }
     study.apply(target.word, details);
@@ -914,7 +994,7 @@ function isVerticalWriting(el: Element | null): boolean {
 // be measured against `document.body` and treated as horizontal.
 function anchorElement(target: PopupTarget): Element | null {
   if (target.word.isConnected) return target.word;
-  return target.anchor?.node.parentElement ?? null;
+  return target.anchor?.node.parentElement ?? target.originWord ?? null;
 }
 
 // The caption line's on-screen rect when `word` is a subtitle, else null. Prefers
@@ -989,7 +1069,8 @@ function definitionRows(
   body.className = "sb-body";
   body.setAttribute("aria-live", "polite");
   const metadataRows = [resultMetadata(def)];
-  const otherMatches = alternatives?.filter((alternative) => alternative.entry !== def.entry && !alternative.name) ?? [];
+  const choose = (definition: Definition) => selectDefinition(definition, [def, ...(alternatives ?? [])]);
+  const otherMatches = alternatives?.filter((alternative) => !sameMatch(alternative, def) && !alternative.name) ?? [];
   const rankedNames = alternatives?.filter((alternative) => alternative.name) ?? [];
   const nameMatches = def.name && !rankedNames.some((alternative) => alternative.entry === def.entry)
     ? [def, ...rankedNames] : rankedNames;
@@ -999,7 +1080,7 @@ function definitionRows(
   if (picker) body.append(picker);
   if (studyStatus) body.append(studyStatus);
   if (def.name) {
-    body.append(nameResults(nameMatches, word));
+    body.append(nameResults(nameMatches, choose));
   } else {
     if (def.kanji) body.append(kanjiReadings(def.kanji));
     const parts = partsRow(def);
@@ -1017,7 +1098,7 @@ function definitionRows(
   }
   const groupedNames = def.name ? [] : nameMatches;
   const alternativesSection = otherMatches.length || groupedNames.length
-    ? alternativeResults(otherMatches, groupedNames, word, selectForm) : null;
+    ? alternativeResults(otherMatches, groupedNames, choose, selectForm) : null;
   const firstPanel = alternativesSection ? document.createElement("section") : null;
   if (firstPanel) {
     firstPanel.className = "sb-result-panel";
@@ -1261,7 +1342,7 @@ function definitionRows(
 
 /** Complete alternative definitions, rather than a row of opaque homograph pills. */
 function alternativeResults(
-  alternatives: readonly Definition[], names: readonly Definition[], word: HTMLElement,
+  alternatives: readonly Definition[], names: readonly Definition[], choose: (definition: Definition) => void,
   selectForm: (definition: Definition, spelling: string) => void,
 ): HTMLElement {
   const section = document.createElement("section");
@@ -1277,7 +1358,7 @@ function alternativeResults(
     setHeadwordSpelling(heading, alternative.headword, alternative.reading, alternative.furigana);
     heading.lang = "ja";
     heading.setAttribute("aria-label", `Use ${alternative.headword} as this word`);
-    if (alternative.entry) heading.addEventListener("click", () => pickCandidate(word, alternative.entry!));
+    if (alternative.entry) heading.addEventListener("click", () => choose(alternative));
     else heading.disabled = true;
     result.append(heading);
     result.append(sensesList(alternative));
@@ -1295,14 +1376,14 @@ function alternativeResults(
     const result = document.createElement("article");
     result.className = "sb-alternative sb-name-alternative";
     result.append(block("sb-name-group-label", "Names"));
-    result.append(nameResults(names, word));
+    result.append(nameResults(names, choose));
     section.append(result);
   }
   return section;
 }
 
 /** Keep every name candidate, while combining repeated readings and meanings. */
-function nameResults(names: readonly Definition[], word: HTMLElement): HTMLElement {
+function nameResults(names: readonly Definition[], choose: (definition: Definition) => void): HTMLElement {
   const list = document.createElement("ol");
   list.className = "sb-name-results";
   const byReading = new Map<string, Definition[]>();
@@ -1327,7 +1408,7 @@ function nameResults(names: readonly Definition[], word: HTMLElement): HTMLEleme
       setHeadwordSpelling(headword, name.headword, name.reading, name.furigana);
       headword.lang = "ja";
       headword.setAttribute("aria-label", `Use ${name.headword} as this word`);
-      if (name.entry) headword.addEventListener("click", () => pickCandidate(word, name.entry!));
+      if (name.entry) headword.addEventListener("click", () => choose(name));
       else headword.disabled = true;
       spellings.append(headword);
     }
@@ -1661,7 +1742,11 @@ function onPopupKeydown(event: KeyboardEvent): void {
     else navigateHistory(event.key === "ArrowLeft" ? -1 : 1);
   }
   else if (event.composedPath().some((node) => node instanceof HTMLElement && node.matches("input,textarea,select,[contenteditable='true']"))) {
-    event.stopPropagation();
+    const senseCheckbox = event.composedPath().some((node) => node instanceof HTMLElement && node.matches("input.sb-sense-pick[type='checkbox']"));
+    const nativeKey = event.key === " " || event.key === "Enter" || event.key === "Tab" || event.key.startsWith("Arrow");
+    // A sense checkbox is part of selection, not a text field. Keep native
+    // controls there and let the host receive its letter shortcuts.
+    if (!senseCheckbox || nativeKey) event.stopPropagation();
   }
   else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     const overview = box?.querySelector<HTMLElement>(".sb-results-overview");
@@ -2484,8 +2569,10 @@ function renderActions(word: HTMLElement, wrap: HTMLElement, def: Definition | n
   // Open card sits beside Known once the word is saved (exact card when we
   // know cardId, otherwise the card browser search for the lemma).
   if (saved) void cardLink(word).then((link) => { if (link) extra.prepend(link); });
-  if (!saved && backend().study?.save) {
-    extra.append(button("＋ Save", "sb-btn-save", "S", () => run(word, wrap, () => backend().study!.save!(word, pickedSenses()), def, "word_saved")));
+  const remainingSenses = word === sensePickWord && !!word.dataset.savedSenses && sensePicks.length > 0;
+  if ((!saved || remainingSenses) && backend().study?.save) {
+    const label = remainingSenses ? "Save selected senses" : "＋ Save";
+    extra.append(button(label, "sb-btn-save", "S", () => run(word, wrap, () => backend().study!.save!(word, picksForWord(word)), def, "word_saved")));
     // Everything you can do with a word hangs off Save; composing the card in
     // full is another item there, not a second button competing with it.
     if (def) extra.append(button("Add details…", "sb-btn-ghost", "D", () => void openCardForm(word, wrap, def)));
@@ -2741,6 +2828,49 @@ function japanese(className: string, text: string): HTMLElement {
   const el = chip(className, text);
   el.lang = "ja";
   return el;
+}
+
+function sameMatch(one: Definition, other: Definition): boolean {
+  return one === other || one.entry === other.entry && one.sourceForm === other.sourceForm &&
+    one.headword === other.headword && one.reading === other.reading;
+}
+
+function clearStudyWord(word: HTMLElement): void {
+  for (const key of ["cardId", "cardUrl", "cardCount", "savedSenses", "intervals"]) delete word.dataset[key];
+  word.dataset.state = "none";
+}
+
+function selectDefinition(definition: Definition, matches: Definition[]): void {
+  const target = currentTarget;
+  if (!target || !definition.entry) return;
+
+  // Complete matches already have their own source spelling and inflection.
+  // Use that match directly so a shorter candidate cannot inherit the first span.
+  const alternatives = matches.filter((match, index) =>
+    !sameMatch(match, definition) && matches.findIndex((other) => sameMatch(other, match)) === index);
+  const originWord = target.originWord ?? (target.word.isConnected ? target.word : undefined);
+  const anchor = target.anchor ?? (originWord ? caretAtStart(originWord) : undefined);
+  const word = target.word.cloneNode(false) as HTMLElement;
+  clearStudyWord(word);
+  word.dataset.sbEntryPicked = "1";
+  optional().rememberOrigin?.(word, originWord ?? anchor?.node.parentElement, anchor, target.word);
+
+  optional().report?.("candidate_selected", {
+    from_index: 0,
+    to_index: matches.findIndex((match) => sameMatch(match, definition)),
+    candidate_count: matches.length,
+  });
+  void showTarget({
+    ...target,
+    key: `pick:${JSON.stringify([definition.entry, definition.sourceForm, definition.reading])}`,
+    word,
+    originWord,
+    anchor,
+    pick: definition.entry,
+    context: { ...target.context, surface: definition.sourceForm ?? target.context?.surface },
+    inflection: undefined,
+    found: { status: "found", definition, alternatives },
+  });
 }
 
 // Show the word the reader picked, by handle. Not a fresh lookup: they have

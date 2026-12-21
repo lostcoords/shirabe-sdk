@@ -885,7 +885,7 @@ export type ReviewRequest = {
 export type KnownRequest = {
     lemma: string;
     /**
-     * Omit to mark the word known in every reading you hold a card for.
+     * Without an entry handle, omit to mark the word known in every reading you hold a card for.
      */
     reading?: string;
     /**
@@ -911,10 +911,18 @@ export type KnownRequest = {
  */
 export type StateLookupRequest = {
     /**
-     * Dictionary forms, as bare strings or { lemma } objects.
+     * Dictionary forms. A bare string or an object with only lemma aggregates all
+     * cards for that spelling. Supply reading to narrow an unlinked selection.
+     * Supply dictionarySlug and sourceId to select the linked entry, whose
+     * cards are keyed by entry and sense scope across its readings. Distinct
+     * selectors are returned in request order.
+     *
      */
     words: Array<string | {
         lemma: string;
+        reading?: string;
+        dictionarySlug?: string;
+        sourceId?: string;
     }>;
 };
 
@@ -2115,6 +2123,18 @@ export type McpResponse = unknown & {
 };
 
 /**
+ * The request's Accept header leaves out a response type the operation requires.
+ */
+export type Error406 = {
+    type: string;
+    title: string;
+    status: 406;
+    detail?: string;
+    code: 'NOT_ACCEPTABLE';
+    instance: string;
+};
+
+/**
  * The operation is temporarily unavailable.
  */
 export type Error503 = {
@@ -2245,6 +2265,40 @@ export type SaveSentence = {
      */
     mediaEndMs?: number;
     /**
+     * The exact occurrence the learner selected in this sentence, measured
+     * in UTF-16 code units of the submitted `text`. It can cover part of a
+     * token or several tokens. Both ends must be grapheme boundaries and
+     * the slice must equal `surface` exactly. The selected characters must
+     * remain after trimming outer whitespace. A stale or invalid selection
+     * rejects the whole save. If also sent, `targetIndex` must select this
+     * exact range in `tokens`. Re-saving a linked capture keeps its first
+     * recorded selection.
+     *
+     */
+    target?: {
+        /**
+         * Inclusive UTF-16 offset in this sentence.
+         */
+        startOffset: number;
+        /**
+         * Exclusive UTF-16 offset in this sentence.
+         */
+        endOffset: number;
+        /**
+         * Exact source text of this occurrence, before normalization.
+         */
+        surface: string;
+        /**
+         * Kana pronunciation of exactly this occurrence, as supplied by
+         * matching ruby or a reading for the complete selected span. Omit it
+         * when the source reading is unknown or covers a different span.
+         * Stored as normalized katakana for this example only. The saved
+         * word still uses the dictionary reading in the outer request.
+         *
+         */
+        reading?: string;
+    };
+    /**
      * Which token in `tokens` the learner mined. A word is not a position: a line
      * saying the same word twice cannot say which one was clicked without this.
      * Stored on the link and used to highlight the sentence on the card.
@@ -2259,7 +2313,9 @@ export type SaveSentence = {
      *
      * Optional and advisory. Omit it and the server segments the line itself, as
      * it always has. A cut whose surfaces do not rejoin to `text` exactly is
-     * dropped whole rather than partly believed.
+     * discarded. When storing a valid cut, the server trims outer whitespace
+     * from the sentence and from the edge tokens. It adjusts the stored
+     * index for any leading tokens removed entirely.
      *
      */
     tokens?: Array<{
@@ -2284,6 +2340,18 @@ export type SaveSentence = {
  */
 export type WordStateEntry = {
     lemma: string;
+    /**
+     * Reading selector echoed for a scoped batch lookup.
+     */
+    reading?: string;
+    /**
+     * Dictionary selector echoed for a scoped batch lookup.
+     */
+    dictionarySlug?: string;
+    /**
+     * Source entry selector echoed for a scoped batch lookup.
+     */
+    sourceId?: string;
     state: WordState;
     /**
      * Every deck holding a card for this word.
@@ -2351,6 +2419,18 @@ export type SaveResponse = {
 };
 
 /**
+ * A submitted revision, identity or retry receipt conflicts with current state.
+ */
+export type Error409 = {
+    type: string;
+    title: string;
+    status: 409;
+    detail?: string;
+    code: 'STALE_REVIEW' | 'UNDO_UNAVAILABLE' | 'SESSION_EXPIRED' | 'IMPORT_IN_PROGRESS' | 'CURSOR_EXPIRED' | 'IDEMPOTENCY_CONFLICT' | 'STALE_RESOURCE';
+    instance: string;
+};
+
+/**
  * A graded card plus the four next-grade interval previews.
  */
 export type ReviewResponse = {
@@ -2368,18 +2448,6 @@ export type ReviewResponse = {
         good?: string;
         easy?: string;
     };
-};
-
-/**
- * A submitted revision, identity or retry receipt conflicts with current state.
- */
-export type Error409 = {
-    type: string;
-    title: string;
-    status: 409;
-    detail?: string;
-    code: 'STALE_REVIEW' | 'UNDO_UNAVAILABLE' | 'SESSION_EXPIRED' | 'IMPORT_IN_PROGRESS' | 'CURSOR_EXPIRED' | 'IDEMPOTENCY_CONFLICT' | 'STALE_RESOURCE';
-    instance: string;
 };
 
 export type StudySession = {
@@ -3220,10 +3288,12 @@ export type InspectMcpTransportData = {
 
 export type InspectMcpTransportErrors = {
     /**
-     * Standalone SSE sessions are not supported.
+     * Standalone SSE sessions are not supported. `Allow` names POST.
      */
-    405: unknown;
+    405: Error405;
 };
+
+export type InspectMcpTransportError = InspectMcpTransportErrors[keyof InspectMcpTransportErrors];
 
 export type CallMcpData = {
     body: McpRequest;
@@ -3251,7 +3321,7 @@ export type CallMcpErrors = {
     /**
      * The client must accept both application/json and text/event-stream.
      */
-    406: unknown;
+    406: Error406;
     /**
      * The request body uses an unsupported media type.
      */
@@ -3262,7 +3332,8 @@ export type CallMcpErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3320,7 +3391,8 @@ export type OauthTokenErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3374,7 +3446,8 @@ export type OauthRevokeErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3426,7 +3499,8 @@ export type OauthDeviceAuthorizationErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3496,7 +3570,8 @@ export type SearchErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3563,7 +3638,8 @@ export type IdentifyWordErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3634,7 +3710,8 @@ export type ParseErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3706,7 +3783,8 @@ export type GetParseOperationErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3773,7 +3851,8 @@ export type UnsaveWordErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3843,6 +3922,10 @@ export type SaveCardErrors = {
      */
     403: Error403;
     /**
+     * The request conflicts with the current resource state.
+     */
+    409: Error409;
+    /**
      * The request body uses an unsupported media type.
      */
     415: Error415;
@@ -3856,7 +3939,8 @@ export type SaveCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -3945,7 +4029,8 @@ export type GradeCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4031,7 +4116,8 @@ export type StartStudySessionErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4098,7 +4184,8 @@ export type EndStudySessionErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4165,7 +4252,8 @@ export type GetStudySessionErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4231,7 +4319,8 @@ export type UndoLatestReviewErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4307,7 +4396,8 @@ export type UnmarkWordKnownErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4393,7 +4483,8 @@ export type MarkWordKnownErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4456,7 +4547,8 @@ export type LookupWordStatesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4502,7 +4594,8 @@ export type ListDecksErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4575,7 +4668,8 @@ export type CreateDeckErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4642,7 +4736,8 @@ export type DeleteDeckErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4713,7 +4808,8 @@ export type UpdateDeckErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4813,7 +4909,8 @@ export type ListCardsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4885,7 +4982,8 @@ export type BulkUpdateCardsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -4957,7 +5055,8 @@ export type DeleteCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5020,7 +5119,8 @@ export type GetCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5084,7 +5184,8 @@ export type UpdateCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5154,7 +5255,8 @@ export type ResumeCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5224,7 +5326,8 @@ export type SuspendCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5298,7 +5401,8 @@ export type RescopeCardErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5372,7 +5476,8 @@ export type SetCardSourcesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5434,7 +5539,8 @@ export type DueQueueErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5480,7 +5586,8 @@ export type StudyStatsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5526,7 +5633,8 @@ export type GetSettingsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5586,7 +5694,8 @@ export type UpdateSettingsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5650,7 +5759,8 @@ export type GetForecastErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5733,7 +5843,8 @@ export type ListWordNotesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5791,7 +5902,8 @@ export type UpsertWordNoteErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5862,7 +5974,8 @@ export type DeleteWordNoteErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -5930,7 +6043,8 @@ export type UnignoreWordErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6013,7 +6127,8 @@ export type IgnoreWordErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6112,7 +6227,8 @@ export type BulkAddSearchErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6194,7 +6310,8 @@ export type SyncAnkiCollectionErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6264,7 +6381,8 @@ export type IdentifyWordsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6361,7 +6479,8 @@ export type GetWordErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6453,7 +6572,8 @@ export type ListSentencesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6523,7 +6643,8 @@ export type GetSentenceErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6587,7 +6708,8 @@ export type ListTagsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6633,7 +6755,8 @@ export type ListDictionariesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6689,7 +6812,8 @@ export type DeleteDictionaryErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6742,7 +6866,8 @@ export type GetDictionaryStackErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6806,7 +6931,8 @@ export type ReplaceDictionaryStackErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6878,7 +7004,8 @@ export type ListDictionaryImportsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -6941,7 +7068,8 @@ export type DeleteDictionaryImportErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7004,7 +7132,8 @@ export type GetDictionaryImportErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7052,7 +7181,8 @@ export type ListDictionaryPacksErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7130,7 +7260,8 @@ export type DownloadShirabeDictionaryPackErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7191,7 +7322,8 @@ export type GetDictionaryPackErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7266,7 +7398,8 @@ export type GetMeErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7308,7 +7441,8 @@ export type RevokeOwnKeyErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7361,7 +7495,8 @@ export type GetPreferencesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7430,7 +7565,8 @@ export type UpdatePreferencesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7521,7 +7657,8 @@ export type ListKanjiErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7573,7 +7710,8 @@ export type ListKanjiRadicalsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7651,7 +7789,8 @@ export type GetKanjiRadicalErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7697,7 +7836,8 @@ export type ListKanjiComponentsErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7770,7 +7910,8 @@ export type ListKanjiComponentMatchesErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports
@@ -7843,7 +7984,8 @@ export type GetKanjiErrors = {
      * There is one kind of 429 now. It comes from in front of the application, which
      * is why the answer is a wait and nothing else: the budget it names refills on a
      * fixed 60-second window, so retrying after the header says is enough. There is
-     * no monthly quota and no `RateLimit-*` fields to read.
+     * no monthly quota. `RateLimit-Policy` and `RateLimit` name the budget, and a
+     * successful answer carries them too, so a client can slow down before this.
      *
      * A request that is too LARGE is not this: that answers 413 with no
      * `Retry-After`, because waiting cannot make it acceptable. `GET /api/v1/me` reports

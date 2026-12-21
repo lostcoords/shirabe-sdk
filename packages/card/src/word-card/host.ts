@@ -115,6 +115,8 @@ export type Outcome = { ok: boolean; message: string; cardUrl?: string; proRequi
 export type StudyPort = {
   source?: string;
   states(lemmas: string[]): Promise<Record<string, StudyDetails> | null>;
+  /** State for the resolved entry and reading. Omit only if the host has no scoped lookup. */
+  stateForWord?(word: HTMLElement): Promise<StudyDetails | null | undefined>;
   urlForWord(word: HTMLElement): Promise<string | undefined>;
   apply(word: HTMLElement, details: StudyDetails): void;
   /** The decks a saved word sits in, for the card's "Saved in" line. Asked of the
@@ -177,6 +179,8 @@ export type WordCardHost = {
   onVisibleDefinition?(definition: Definition): void;
   /** Called after the current lookup has rendered or failed, never for a stale response. */
   onDefinitionRendered?(definition: Definition | null): void;
+  /** The resolved occurrence available to Save and its keyboard shortcut. */
+  onActiveLookupWord?(word: HTMLElement | null): void;
   /** Link kanji outside the card when this host has no kanji lookup. */
   kanjiUrl?(character: string): string | null;
   /** Optional destinations shown below the definition, including on a miss. */
@@ -209,9 +213,10 @@ export type WordCardHost = {
       only asks. A host with no page behind it simply has no answer. */
   candidatesFor?(word: HTMLElement): TokenCandidate[];
 
-  /** Remember where a detached scan span came from, so a save can quote its
-      sentence. Only a host that scans raw page text has anywhere to put this. */
-  rememberOrigin?(word: HTMLElement, origin: Element | null | undefined): void;
+  /** Capture a source snapshot. When previousWord is given, carry that word's
+      snapshot into a selected alternative rather than reading the page again. */
+  rememberOrigin?(word: HTMLElement, origin: Element | null | undefined,
+    anchor?: { node: Text; offset: number }, previousWord?: HTMLElement): void;
 
   // Called while a lookup is `pending`, so the host can do whatever unblocks it
   // and say when to look again. Resolving means "ask me for this word again".

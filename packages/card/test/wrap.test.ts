@@ -54,6 +54,11 @@ test("each word gets its own span, so a hover is a word rather than a guess", as
   assert.equal(root.textContent, "猫が窓に座る。", "and the reader's text is unchanged");
 });
 
+test("half-width kana and astral kanji stay in readable source runs", async () => {
+  const root = await wrapped("<p>ﾊﾞﾅﾅ。</p><p>𠮷。</p>", ["ﾊﾞﾅﾅ", "𠮷"]);
+  assert.deepEqual([...root.querySelectorAll(".sb-word")].map((word) => word.textContent), ["ﾊﾞﾅﾅ", "𠮷"]);
+});
+
 test("the span carries what makes a lookup about THIS word, not just its spelling", async () => {
   // 開いた read ヒライタ is ひらく; asked with the spelling alone the server
   // answers あく, confidently and wrongly.

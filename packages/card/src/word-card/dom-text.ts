@@ -85,29 +85,60 @@ function nearestBlock(start: Element | null, root: Element): Element {
   return root;
 }
 
-// A DOM Range spanning `length` UTF-16 code units forward from (node, offset),
-// walking the same inline text nodes `logicalTextAt` reads, so a caret lookup can
-// highlight exactly the term it matched. Bounded to the caret's block, and to the
-// available text when the run is shorter than `length`.
-export function rangeFromCaret(node: Text, offset: number, length: number): Range {
-  const block = node.parentElement?.closest(BLOCK_SELECTOR) ?? node.parentElement ?? node;
-  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: acceptTextNode });
+/** Find the full token's start even when the rendered word spans inline nodes. */
+export function caretAtStart(element: HTMLElement): { node: Text; offset: number } | undefined {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: acceptTextNode });
+  const node = walker.nextNode() as Text | null;
+  const preceding = Number(element.dataset.fragmentOffset ?? "0");
+  if (!node || !Number.isInteger(preceding) || preceding < 0) return;
+  if (preceding === 0) return { node, offset: 0 };
+
+  const block = element.closest(BLOCK_SELECTOR);
+  if (!block) return;
+  const run = nearestBlock(node.parentElement, block);
+  const before = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, { acceptNode: acceptTextNode });
+  const precedingNodes: Text[] = [];
+  for (let previous = before.nextNode(); previous && previous !== node; previous = before.nextNode()) {
+    precedingNodes.push(previous as Text);
+  }
+  let remaining = preceding;
+  for (const previous of precedingNodes.reverse()) {
+    if (nearestBlock(previous.parentElement, block) !== run) return;
+    if (remaining <= previous.length) return { node: previous, offset: previous.length - remaining };
+    remaining -= previous.length;
+  }
+}
+
+/** Source ranges for matching UTF-16 text without highlighting ruby readings. */
+export function textRangesFromCaret(node: Text, offset: number, length: number): Range[] {
+  const block = node.parentElement?.closest(BLOCK_SELECTOR) ?? node.parentElement;
+  const walker = document.createTreeWalker(block ?? node, NodeFilter.SHOW_TEXT, { acceptNode: acceptTextNode });
   walker.currentNode = node;
-  const range = document.createRange();
-  range.setStart(node, offset);
-  let current: Text | null = node;
+  const run = block ? nearestBlock(node.parentElement, block) : null;
+  const ranges = [];
   let start = offset;
   let remaining = length;
-  while (current) {
-    const available = current.data.length - start;
-    if (remaining <= available) {
-      range.setEnd(current, start + remaining);
-      return range;
+  for (let current: Text | null = node; current && remaining > 0; current = walker.nextNode() as Text | null) {
+    if (block && nearestBlock(current.parentElement, block) !== run) break;
+    const count = Math.min(remaining, current.length - start);
+    if (count > 0) {
+      const range = document.createRange();
+      range.setStart(current, start);
+      range.setEnd(current, start + count);
+      ranges.push(range);
+      remaining -= count;
     }
-    remaining -= available;
-    range.setEnd(current, current.data.length); // fall back to end-of-run if we run out
-    current = walker.nextNode() as Text | null;
     start = 0;
   }
+  return ranges;
+}
+
+// A single DOM range is useful for positioning. Highlight only the logical
+// text ranges above so any annotation text between them is excluded.
+export function rangeFromCaret(node: Text, offset: number, length: number): Range {
+  const last = textRangesFromCaret(node, offset, length).at(-1);
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.setEnd(last?.endContainer ?? node, last?.endOffset ?? offset);
   return range;
 }

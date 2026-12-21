@@ -425,7 +425,8 @@ export const undoLatestReview = <ThrowOnError extends boolean = false>(options: 
  * A card that exists only because the word was marked known, and was never
  * reviewed, is deleted for good. A card that was saved or studied goes back to
  * its schedule with its history. Taking back a word that is not known is not
- * an error; the answer simply says what the word holds.
+ * an error; the answer simply says what the word holds. A portable entry
+ * handle selects only that entry.
  *
  */
 export const unmarkWordKnown = <ThrowOnError extends boolean = false>(options: Options<UnmarkWordKnownData, ThrowOnError>): RequestResult<UnmarkWordKnownResponses, UnmarkWordKnownErrors, ThrowOnError> => (options.client ?? client).delete<UnmarkWordKnownResponses, UnmarkWordKnownErrors, ThrowOnError>({
@@ -447,8 +448,9 @@ export const unmarkWordKnown = <ThrowOnError extends boolean = false>(options: O
  *
  * Takes every card the word holds out of review, still counted as known: the
  * website's Known button. A word with no card gets one, made only for this
- * claim. Cards are found the way every word endpoint finds them: by lemma and
- * reading, under any spelling that names only the word's dictionary entry.
+ * claim. A portable entry handle selects the cards for that entry.
+ * Otherwise lemma and reading select cards under spellings that name only
+ * the word's dictionary entry.
  * Send an `Idempotency-Key` so a retry after a lost response gets the first
  * request's answer.
  *

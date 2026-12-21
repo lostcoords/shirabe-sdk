@@ -63,6 +63,225 @@ test("raw API lookup highlights only the parsed surface, not the scan window", a
   }
 });
 
+test("a selected shorter match carries its exact source span and senses to both save paths", async () => {
+  const long = { ...taberu, headword: "東京都", entry: "jmnedict:capital", sourceForm: "東京都",
+    reading: "とうきょうと", baseForm: "東京都", baseReading: "とうきょうと" };
+  const short = { ...taberu, headword: "東京", entry: "jmnedict:tokyo", sourceForm: "東京",
+    reading: "とうきょう", baseForm: "東京", baseReading: "とうきょう",
+    senses: ["tokyo-1", "tokyo-2"].map((ref) => ({ ...taberu.senses[0]!, ref })) };
+  const host = fakeHost();
+  const saves: Array<{ word: HTMLElement; refs?: string[] }> = [];
+  const full: Array<{ word: HTMLElement; refs?: string[]; entry?: string }> = [];
+  let active: HTMLElement | null = null;
+  host.onActiveLookupWord = (word) => { active = word; };
+  host.lookup = async () => ({ status: "found", definition: long, alternatives: [long, short] });
+  host.lookupEntry = async () => { assert.fail("selecting a complete match queried the dictionary again"); };
+  host.study!.save = async (word, refs) => { saves.push({ word, refs }); return { ok: true, message: "Saved" }; };
+  host.study!.renderSaveForm = async (_container, word, definition, done) => {
+    full.push({ word, refs: card.picksForWord(word), entry: definition?.entry });
+    done.onCancel();
+  };
+  card.setCardHost(host);
+  card.setWriteState({ canWrite: true, connected: true });
+  card.setPopupOptions({ ...card.DEFAULT_CARD_OPTIONS, lookupDelay: 0 });
+  const source = word("😀東京都へ行く。");
+  try {
+    card.scheduleTextLookup("東京都へ行く。", source.getBoundingClientRect(), source.textContent!, 2,
+      { node: source.firstChild as Text, offset: 2 }, "text", { immediate: true, contextual: true });
+    await settle();
+    assert.equal((active as HTMLElement | null)?.dataset.targetEnd, "5");
+
+    button(shadow(), "Use 東京 as this word").click();
+    await settle();
+    const selection = active as HTMLElement | null;
+    assert.ok(selection);
+    assert.equal(selection.dataset.targetStart, "2");
+    assert.equal(selection.dataset.targetEnd, "4");
+    assert.equal(selection.dataset.surface, "東京");
+    assert.equal(selection.dataset.reading, "とうきょう");
+    assert.equal(selection.dataset.entry, "jmnedict:tokyo");
+
+    const sense = shadow().querySelectorAll<HTMLInputElement>(".sb-sense-pick")[1]!;
+    sense.checked = false;
+    const forwarded: string[] = [];
+    const onKey = (event: Event) => forwarded.push((event as KeyboardEvent).key);
+    document.addEventListener("keydown", onKey);
+    try {
+      for (const key of [" ", "ArrowDown", "s"]) {
+        sense.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, composed: true }));
+      }
+      assert.deepEqual(forwarded, ["s"]);
+    } finally {
+      document.removeEventListener("keydown", onKey);
+    }
+    const details = [...shadow().querySelectorAll<HTMLButtonElement>(".sb-actions button")]
+      .find((control) => control.textContent?.includes("Add details"));
+    assert.ok(details);
+    details.click();
+    await settle();
+    assert.deepEqual(full, [{ word: selection, refs: ["tokyo-1"], entry: "jmnedict:tokyo" }]);
+
+    shadow().querySelector<HTMLButtonElement>(".sb-btn-save")!.click();
+    await settle();
+    assert.deepEqual(saves, [{ word: selection, refs: ["tokyo-1"] }]);
+    assert.equal(source.textContent, "😀東京都へ行く。");
+  } finally {
+    card.dismissPopup();
+    assert.equal(active, null);
+    card.setWriteState({ canWrite: false, connected: false });
+  }
+});
+
+test("a wrapped fragment highlights the whole token across ruby without selecting the annotation", async () => {
+  const highlights = new Map<string, Set<Range>>();
+  const oldCSS = globalThis.CSS;
+  const oldHighlight = Object.getOwnPropertyDescriptor(globalThis, "Highlight");
+  Object.assign(globalThis, { CSS: { highlights }, Highlight: class extends Set<Range> { constructor(...ranges: Range[]) { super(ranges); } } });
+  const line = document.createElement("p");
+  line.innerHTML = "😀<span><ruby>東<rt>とう</rt></ruby></span><span>京</span>へ行く。";
+  document.body.append(line);
+  const fragment = line.querySelectorAll("span")[1]!;
+  Object.assign(fragment.dataset, { surface: "東京", lemma: "東京", sentence: "😀東京へ行く。", targetStart: "2",
+    targetEnd: "4", fragmentOffset: "1" });
+  const city = { ...taberu, headword: "東京", reading: "とうきょう", sourceForm: "東京" };
+  card.setCardHost(fakeHost({ study: false, definitions: { 東京: city } }));
+  try {
+    card.showNow(fragment);
+    await settle();
+    assert.deepEqual([...highlights.get("sb-scan") ?? []].map(String), ["東", "京"]);
+    assert.equal(fragment.dataset.targetEnd, "4");
+  } finally {
+    card.dismissPopup();
+    line.remove();
+    Object.assign(globalThis, { CSS: oldCSS });
+    if (oldHighlight) Object.defineProperty(globalThis, "Highlight", oldHighlight);
+    else Reflect.deleteProperty(globalThis, "Highlight");
+  }
+});
+
+test("the same scan over replaced page text refreshes its source anchor", async () => {
+  const anchors: Text[] = [];
+  const host = fakeHost({ study: false });
+  host.lookup = async () => ({ status: "found", definition: { ...taberu, sourceForm: "食べました" } });
+  host.rememberOrigin = (_word, _origin, anchor) => { if (anchor) anchors.push(anchor.node); };
+  card.setCardHost(host);
+  const source = word("食べました。");
+  const rect = new DOMRect(10, 10, 15, 15);
+  const scan = (node: Text) => card.scheduleTextLookup("食べました。", rect, "食べました。", 0,
+    { node, offset: 0 }, "text", { immediate: true, contextual: true });
+
+  try {
+    const original = source.firstChild as Text;
+    scan(original);
+    await settle();
+    const replacement = document.createTextNode(original.data);
+    original.replaceWith(replacement);
+    scan(replacement);
+    await settle();
+    assert.deepEqual(anchors, [original, replacement]);
+  } finally {
+    card.dismissPopup();
+    source.remove();
+  }
+});
+
+test("scoped study state never delays a definition or hides another selected reading", async () => {
+  const money = { ...taberu, headword: "金", entry: "jmdict:money", sourceForm: "金", reading: "かね", baseReading: "かね" };
+  const metal = { ...money, entry: "jmdict:metal", reading: "きん", baseReading: "きん" };
+  const host = fakeHost();
+  let releaseMoney!: (details: { state: "new"; decks: []; savedWholeWord: true }) => void;
+  const delay = new Promise<{ state: "new"; decks: []; savedWholeWord: true }>((resolve) => { releaseMoney = resolve; });
+  const asked: Array<[string | undefined, string | undefined]> = [];
+  host.lookup = async () => ({ status: "found", definition: money, alternatives: [money, metal] });
+  host.study!.states = async () => { assert.fail("an exact lookup read aggregate study state"); };
+  host.study!.stateForWord = async (word) => {
+    asked.push([word.dataset.entry, word.dataset.reading]);
+    return word.dataset.entry === money.entry ? delay : { state: "none", decks: [] };
+  };
+  card.setCardHost(host);
+  card.setWriteState({ canWrite: true, connected: true });
+  const source = word("金");
+  source.dataset.lemma = "金";
+  try {
+    card.showNow(source);
+    await settle();
+    assert.ok(shadow().querySelector(".sb-headword"), "visible without awaiting the study request");
+
+    button(shadow(), "Use 金 as this word").click();
+    await settle();
+    releaseMoney({ state: "new", decks: [], savedWholeWord: true });
+    await settle();
+
+    assert.deepEqual(asked, [["jmdict:money", "かね"], ["jmdict:metal", "きん"]]);
+    assert.ok(shadow().querySelector(".sb-btn-save"), "the other reading remains saveable");
+  } finally {
+    card.dismissPopup();
+    source.remove();
+    card.setWriteState({ canWrite: false, connected: false });
+  }
+});
+
+test("retry uses the original marked caption snapshot until the reader looks it up again", async () => {
+  const host = fakeHost({ study: false });
+  let failed = true;
+  host.lookup = async () => failed ? { status: "failed", message: "Unavailable" } : { status: "found", definition: taberu };
+  const timestamps: Array<string | undefined> = [];
+  host.rememberOrigin = (_word, origin) => {
+    timestamps.push(origin?.closest<HTMLElement>("[data-media-timestamp]")?.dataset.mediaTimestamp);
+  };
+  card.setCardHost(host);
+  const target = word("食べました");
+  target.dataset.sentence = "食べました";
+  target.dataset.mediaTimestamp = "1000";
+  try {
+    card.showNow(target);
+    await settle();
+    target.dataset.mediaTimestamp = "4000";
+    failed = false;
+    button(shadow(), "Retry lookup").click();
+    await settle();
+    assert.deepEqual(timestamps, ["1000"]);
+
+    card.showNow(target);
+    await settle();
+    assert.deepEqual(timestamps, ["1000", "4000"], "a fresh lookup can capture the new cue");
+  } finally {
+    card.dismissPopup();
+    target.remove();
+  }
+});
+
+test("a scoped popup with no online state leaves its marked word's coverage alone", async () => {
+  const host = fakeHost({ definitions: { 食べる: taberu } });
+  host.study!.stateForWord = async () => null;
+  let active: HTMLElement | null = null;
+  host.onActiveLookupWord = (word) => { active = word; };
+  card.setCardHost(host);
+  card.setWriteState({ canWrite: true, connected: true });
+  const source = word("食べる");
+  source.dataset.sentence = "食べる";
+  source.dataset.targetStart = "0";
+  source.dataset.targetEnd = "3";
+  source.dataset.state = "learning";
+  source.dataset.cardId = "7";
+  try {
+    card.showNow(source);
+    await settle();
+    const action = active as HTMLElement | null;
+    assert.ok(action);
+    assert.notEqual(action, source);
+    assert.equal(action.dataset.cardId, undefined);
+    assert.equal(source.dataset.cardId, "7");
+    assert.equal(source.dataset.state, "learning");
+    assert.ok(source.classList.contains("sb-word-open"));
+    assert.ok(shadow().querySelector(".sb-btn-save"));
+  } finally {
+    card.dismissPopup();
+    source.remove();
+    card.setWriteState({ canWrite: false, connected: false });
+  }
+});
+
 test("wrapped inflection belongs to its original entry, survives return, and never mutates a cached definition", async () => {
   const definition = { ...taberu, sourceForm: undefined, inflection: undefined, inflectionBase: undefined };
   const original = structuredClone(definition);
